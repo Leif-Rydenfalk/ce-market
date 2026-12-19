@@ -169,6 +169,7 @@ pub fn receive(apps: &Apps, data: &Value) -> Result<Value, String> {
     if job["state"] == "running" {
         if let Ok(progress) = handling::details(a, "progress") {
             out["percent"] = progress["percent"].clone();
+            out["phase"] = progress["phase"].clone();
         }
     }
     Ok(out)

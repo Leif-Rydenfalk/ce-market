@@ -78,6 +78,26 @@ const routes=['Browse','Installed','Library','Devices','Compute','Categories','G
 const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='pkg'?'ce://market/pkg/'+a.key:a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
 const kind=a=>({pkg:'Package record',game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
 const where=a=>devices.installed[a.id]||[];
+function deviceLabel(id){
+ if(!/^[a-f0-9]{64}$/.test(id))return id;
+ const device=devices.targets?.find(d=>d.id===id);
+ return (device?.name||'Device')+' · '+id.slice(0,10)
+}
+const installedLabel=a=>'Installed on '+where(a).map(deviceLabel).join(', ');
+function reportRemote(a,node,installed){
+ const hosts=where(a).filter(n=>n!==node);
+ if(installed)hosts.push(node);
+ devices.installed[a.id]=hosts;
+ if(location.hash===route(a)||location.hash==='#item/'+a.id)refreshActions(a)
+}
+function refreshActions(a){
+ if(!a||!$('#controls'))return;
+ $('#controls').replaceChildren();actions($('#controls'),a);
+ let line=$('.lead .installed');
+ if(!where(a).length){line?.remove();return}
+ if(!line)line=add($('.lead h1').parentNode,'div','','installed');
+ line.textContent=installedLabel(a);line.title=where(a).join(', ')
+}
 const pick=slug=>lookup.get(slug);
 const topics=Object.create(null);
 function classify(a){
@@ -114,7 +134,7 @@ function card(grid,a){
  let tile=add(grid,'article','','tile'),link=add(tile,'a');tile.dataset.id=a.id;link.href=route(a);icon(link,a);
  let m=add(link,'div','','meta');add(m,'h3',a.name).title=a.name;
  let hosts=where(a);
- if(hosts.length)add(m,'p','Installed on '+hosts.join(', '),'installed').title=hosts.join(', ');
+ if(hosts.length)add(m,'p',installedLabel(a),'installed').title=hosts.join(', ');
  else add(m,'p',a.category+'  ·  '+a.summary).title=a.summary;
  if(hosts.length)btn(tile,a.kind==='game'?'Play':'Open',e=>launch(a,'open',e.currentTarget));
  else if(installable(a)){
@@ -397,7 +417,7 @@ async function launch(a,op,b,node){
    let v=await api(op,{id:op==='open'&&a.kind!=='site'?uri(a):a.id,node});
    if(op==='install'){await inventory();toast(where(a).includes(devices.local)?'Installed on '+devices.local:v.result||'Installation requested. Refresh to check status.');}
    else if(a.kind==='cell'){let pre=$('#schema');if(pre)pre.textContent=v.result;toast('Cell operations loaded');}
-   else toast(node?'Requested on '+node:'Opening '+a.name)
+   else toast(node?'Requested on '+deviceLabel(node):'Opening '+a.name)
  }catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=old}
 }
 async function compute(){
@@ -494,6 +514,7 @@ function deploy(a){
  e.preventDefault();if(submit.disabled)return;
  const dest=target.value||node.value.trim().toLowerCase();
  if(!/^[0-9a-f]{64}$/.test(dest)){info.textContent='Enter the full ce-net device ID.';return}
+ if(plan==='open:'+dest){await launch(a,'open',submit,dest);return}
  const sending=plan===dest;
  target.disabled=node.disabled=submit.disabled=true;info.textContent=sending?'Requesting install…':'Checking the destination and its grant…';
  meshActivity.hidden=false;meshActivity.textContent='Checking device…';
@@ -502,8 +523,10 @@ function deploy(a){
  try{
  const v=await api('deployment',{...job,action:sending?'install':'estimate'});
  if(!sending){
+ reportRemote(a,dest,!!v.installed);
  plan=dest;info.textContent=(v.installed?'Already installed on this device.':(v.download||'Size unknown')+(v.runtime?' + '+v.runtime+' runtime':'')+' · '+(v.disk||'Unknown size')+' on disk')+' · '+v.reference;
- submit.textContent=v.installed?'Installed':'Install on device';submit.hidden=!!v.installed;
+ submit.textContent=v.installed?'Open on device':'Install on device';
+ if(v.installed)plan='open:'+dest;
  }else{
  job.ticket=v.ticket;rememberMesh();trackMesh(job,v);return
  }
@@ -514,7 +537,7 @@ function deploy(a){
 function trackMesh(job,v){
  clearTimeout(meshTimer);
  const a=pick(job.id);if(!a)return;
- meshHeader(a);add(meshBox,'p','Destination · '+job.node,'fine');
+ meshHeader(a);add(meshBox,'p','Destination · '+deviceLabel(job.node),'fine').title=job.node;
  const status=add(meshBox,'p','Checking remote install…'),bar=add(meshBox,'progress');bar.max=100;
  const buttons=add(meshBox,'div','','row');btn(buttons,'Hide',()=>meshBox.close());
  const cancel=btn(buttons,'Cancel download',()=>update('cancel'),'danger');
@@ -522,12 +545,13 @@ function trackMesh(job,v){
  function render(r){
  bar.hidden=false;
  const label=({running:'Installing',cancelling:'Cancelling…',cancelled:'Cancelled',error:'Install failed',done:'Installed'})[r.state]||'Waiting';
- meshActivity.textContent=label+' · '+a.name;status.textContent=label+(r.percent!=null?' · '+r.percent+'%':'');
+ meshActivity.textContent=label+' · '+a.name;status.textContent=r.phase==='Downloading'?downloadText(bar,a,r.percent):(r.phase||label)+(r.percent!=null?' · '+r.percent+'%':'');
  if(r.percent!=null)bar.value=r.percent;else bar.removeAttribute('value');
  cancel.hidden=r.state!=='running';retry.hidden=true;
  if(active(r)){meshTimer=setTimeout(()=>update('status'),2500);return}
  bar.hidden=true;buttons.replaceChildren();
  btn(buttons,'Dismiss',()=>{meshTask=null;rememberMesh();meshBox.close()});
+ if(r.state==='done')reportRemote(a,job.node,true);
  if(r.state==='done')btn(buttons,'Open',e=>launch(a,'open',e.currentTarget,job.node),'primary');
  if(r.state==='error')add(meshBox,'p','The owner can inspect the install log on the destination.','fine')
  }
@@ -563,9 +587,13 @@ async function recipes(a){
 }
 function actions(parent,a){
  let hosts=where(a),local=hosts.includes(devices.local),buttons=add(parent,'div','','actions');
+ if(active(current)&&current.id===a.id&&current.op==='install'){
+   btn(buttons,current.state==='cancelling'?'Cancelling…':'View download',()=>{if(!task.open)activity.click()},'primary');
+   return
+ }
  const openable=hosts.length||a.kind==='web'||(a.kind==='craft'&&!a.nativeBytes);
- let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',n).value=n;chooser.value=local?devices.local:hosts[0]}
- if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'&&!local?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
+ let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',deviceLabel(n)).value=n;chooser.value=local?devices.local:hosts[0]}
+ if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'&&!hosts.length?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
  if(!local&&installable(a))btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
  if(a.nativeBytes&&local)btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
  if(editable(a))btn(buttons,'Edit in VS Code',()=>transaction(a,'edit'));
@@ -721,6 +749,23 @@ async function coachTask(a,j){
  }
  }catch{}
 }
+function downloadText(bar,app,pct){
+ if(pct==null)return 'Downloading…';
+ const parts=['Downloading',pct+'%'];
+ const now=performance.now(),size=app?.nativeBytes;
+ if(size){
+   parts.push((size*pct/1e8).toFixed(1)+' / '+(size/1e6).toFixed(1)+' MB');
+   if(!bar.sample||pct<bar.sample.last)bar.sample={start:pct,last:pct,at:now};
+   const sample=bar.sample;
+   sample.last=pct;
+   const elapsed=(now-sample.at)/1000,delta=pct-sample.start;
+   if(elapsed>=1&&delta>0&&pct<100){
+     const seconds=Math.ceil((100-pct)*elapsed/delta);
+     parts.push('About '+(seconds<60?seconds+'s':Math.ceil(seconds/60)+' min')+' left')
+   }
+ }
+ return parts.join(' · ')
+}
 function renderTask(j){
  let fresh=current?.ticket!==j.ticket||!view,changed=current?.state!==j.state;
  if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for the worker…';view.details.open=j.op==='build'||j.op==='edit'||!!pick(j.id)?.nativeBytes}
@@ -735,6 +780,7 @@ function renderTask(j){
  const label={running:{build:'Testing build',edit:'Preparing source',install:'Installing',update:'Updating',uninstall:'Removing'}[j.op],cancelling:'Cancelling…',cancelled:'Cancelled',error:'Couldn’t finish',done:{build:'Build passed',edit:'Source ready',install:'Installed',update:'Updated',uninstall:'Uninstalled'}[j.op]}[j.state];
  activity.textContent=label+' · '+j.name;
  if(fresh||changed){
+ if(j.op==='install'&&screen.startsWith('item/')&&pick(j.id)&&decodeURIComponent(screen.slice(5))===j.id)refreshActions(pick(j.id));
  status.textContent=label;message.textContent=running?(j.op==='build'?'Checking locked dependencies…':j.op==='edit'?'Preparing your workspace…':'Preparing packages…'):(j.state==='error'?j.result:j.state==='cancelled'?'Stopped. You can try again at any time.':j.op==='uninstall'?'Saved data was kept.':['edit','build'].includes(j.op)?j.result:'Finished on this device.');
  bar.hidden=!running;bar.removeAttribute('value');row.replaceChildren();
  if(running){
@@ -777,11 +823,15 @@ async function pollTask(){
  let progress=await api('progress',{id:j.id});
  if(ui!==view||!progress.lines.length)return;
  const follow=ui.log.scrollHeight-ui.log.scrollTop-ui.log.clientHeight<12;
- const text=progress.lines.join('\n');
+ const text=progress.lines.filter(line=>!/^\s*#*\s*\d+(?:\.\d+)?%\s*$/.test(line)).join('\n')||progress.phase||'Working…';
  if(ui.log.textContent!==text){ui.log.textContent=text;if(ui.details.open&&follow)ui.log.scrollTop=ui.log.scrollHeight}
  if(j.op==='build'){if(current.state===j.state)buildProgress(ui,j,progress.lines);return}
  if(j.state==='running'&&current.state==='running'){
  const line=progress.lines.at(-1),step=line.match(/(\d+)\/(\d+)/),speed=line.match(/([\d.]+)\s*([kKMGT]?B\/s)/),eta=line.match(/\d+:\d+\s*$/);
+ if(progress.phase==='Downloading'&&progress.percent!=null){
+   ui.bar.value=progress.percent;ui.message.textContent=downloadText(ui.bar,pick(j.id),progress.percent);return
+ }
+ if(progress.phase&&progress.percent==null){ui.bar.removeAttribute('value');ui.message.textContent=progress.phase}
  if(progress.percent!=null){ui.bar.value=progress.percent;ui.message.textContent=[step?'Step '+step[1]+' of '+step[2]:'Downloading',progress.percent+'%',speed?speed[1]+' '+speed[2]:'',eta?eta[0]+' left in step':''].filter(Boolean).join('  ·  ')}
  }
 
@@ -901,7 +951,7 @@ function detail(a){
  if(!a){add(page,'h1','App unavailable');return}
  track(a);let lead=add(page,'div','','lead');icon(lead,a);
  let text=add(lead,'div');add(text,'p',kind(a)+'   /   '+a.category,'fine');add(text,'h1',a.name);add(text,'p',a.summary);
- if(where(a).length)add(text,'div','Installed on '+where(a).join(', '),'installed');
+ if(where(a).length)add(text,'div',installedLabel(a),'installed');
  let controls=add(lead,'div');controls.id='controls';actions(controls,a);
  if(a.kind==='flatpak')packageInfo(a);
  if(a.nativeBytes){
@@ -1180,7 +1230,7 @@ function draw(){
 }
 async function inventory(){
  devices=await api('inventory');let missed=devices.unavailable||[];$('#machine').textContent=devices.local+' · '+apps.length.toLocaleString()+' entries'+(missed.length?' · Unavailable: '+missed.join(', '):'');
- if(screen.startsWith('item/')){let a=pick(decodeURIComponent(screen.slice(5)));if(a&&$('#controls')){$('#controls').replaceChildren();actions($('#controls'),a);let line=$('.lead .installed');if(where(a).length){if(!line)line=add($('.lead h1').parentNode,'div','','installed');line.textContent='Installed on '+where(a).join(', ')}else line?.remove()}}
+ if(screen.startsWith('item/'))refreshActions(pick(decodeURIComponent(screen.slice(5))))
  else if(screen!=='Boards'&&screen!=='Compute'&&!(screen==='Library'&&$('.libForm')))draw()
 }
 $('#back').onclick=()=>{if(screen.startsWith('item/')){if(bookmark)history.back();else location.hash='Browse'}else if(q.value){q.value='';draw()}else if(history.length>1)history.back();else location.hash='Browse'};

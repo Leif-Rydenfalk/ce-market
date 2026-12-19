@@ -117,6 +117,61 @@ fn size(meta: &str, field: &str) -> String {
         .trim()
         .replace('\u{a0}', " ")
 }
+fn percentage(line: &str) -> Option<f64> {
+    let value = line.split_once('%')?.0.split_whitespace().next_back()?;
+    let n = value.parse::<f64>().ok()?;
+    (0.0..=100.0).contains(&n).then_some(n)
+}
+
+// Curl writes each sample with a carriage return. Don't carry the last
+// percentage of a tiny signature file into the archive or verification step.
+fn transfer(raw: &str, craft: bool) -> (Option<&'static str>, Option<f64>) {
+    let mut percent = None;
+    for line in raw.rsplit(['\r', '\n']).filter(|s| !s.is_empty()) {
+        if craft {
+            if line.starts_with("Check ArtCraft signature") {
+                return (Some("Verifying signature"), None);
+            }
+            if line.starts_with("Unpack inside") {
+                return (Some("Unpacking"), None);
+            }
+            if line.starts_with("Download ") {
+                return if line.ends_with(".asc") {
+                    (Some("Fetching signature files"), None)
+                } else {
+                    (Some("Downloading"), percent)
+                };
+            }
+            if line.starts_with("Verified cached ") {
+                return (Some("Using verified download"), None);
+            }
+        }
+        if percent.is_none() {
+            percent = percentage(line);
+            if !craft && percent.is_some() { break; }
+        }
+    }
+    (None, percent)
+}
+
+#[test]
+fn download_phases() {
+    let mut log = "Download app.deb.asc\n#### 100.0%\r".to_owned();
+    assert_eq!(transfer(&log,true), (Some("Fetching signature files"),None));
+    log.push_str("\nDownload app.deb\n");
+    assert_eq!(transfer(&log,true), (Some("Downloading"),None));
+    log.push_str("## 41.7%\r### 62.8%\r");
+    assert_eq!(transfer(&log,true), (Some("Downloading"),Some(62.8)));
+    log.push_str("Check ArtCraft signature with sqv\nABC\n");
+    assert_eq!(transfer(&log,true), (Some("Verifying signature"),None));
+    log.push_str("Unpack inside a private container\n");
+    assert_eq!(transfer(&log,true), (Some("Unpacking"),None));
+    assert_eq!(transfer("1/2 27% 1 MB/s",false).1,Some(27.0));
+    for invalid in ["101%", "NaN%", "-2%", ""] {
+        assert_eq!(percentage(invalid),None);
+    }
+}
+
 pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
     let key = text(a, "key");
     let current = job();
@@ -159,15 +214,8 @@ pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
             .rev()
             .take(15)
             .collect::<Vec<_>>();
-        let pct = lines.iter().find_map(|s| {
-            s.split_once('%')?
-                .0
-                .split_whitespace()
-                .next_back()?
-                .parse::<u8>()
-                .ok()
-        });
-        return Ok(json!({"percent":pct,"lines":lines.into_iter().rev().collect::<Vec<_>>()}));
+        let (phase, pct) = transfer(&raw, a["kind"] == "craft" && current["op"] == "install");
+        return Ok(json!({"phase":phase,"percent":pct,"lines":lines.into_iter().rev().collect::<Vec<_>>()}));
     }
     let reference = reference(key);
     let installed = run("flatpak", &["info", "--user", "--show-origin", &reference]).as_deref()

@@ -150,7 +150,7 @@ fn system_bin(key: &str) -> &str {
 }
 fn inventory(apps: &Apps) -> Value {
     let discovery = thread::spawn(|| {
-        run("timeout", &["6", "app-control", "devices"])
+        run("timeout", &["10", "app-control", "devices", "--inventory"])
             .ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or_default()
     });
     let host = local_name();
@@ -207,13 +207,14 @@ fn inventory(apps: &Apps) -> Value {
             continue;
         }
         if installed("app-control") {
-            if let Ok(raw) = run("app-control", &["list", "--on", name]) {
+            let address = text(node, "id");
+            if let Ok(raw) = run("app-control", &["list", "--on", if remote::node(address) {address} else {name}]) {
                 let v: Value = serde_json::from_str(&raw).unwrap_or_default();
-                for item in v["apps"].as_array().into_iter().flatten() {
+                for item in v["apps"].as_array().into_iter().flatten().filter(|_| !remote::node(address) || v["node"] == address) {
                     let key = text(item, "name");
                     if valid(key) {
                         if let Some(id) = by_cap.get(key) {
-                            record((*id).clone(), name);
+                            record((*id).clone(), if remote::node(address) {address} else {name});
                         }
                         for prefix in ["app", "system"] {
                             let id = format!("{prefix}:{key}");
@@ -244,6 +245,17 @@ fn inventory(apps: &Apps) -> Value {
         .collect::<Vec<_>>();
     let presence = discovery.join().unwrap_or_default();
     let targets = remote::targets(&nodes, &presence);
+    for device in presence["devices"].as_array().into_iter().flatten() {
+        let id = text(device, "id");
+        if !targets.iter().any(|t| t["id"] == id && t["online"] == true) {
+            continue;
+        }
+        for name in device["apps"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if let Some(app) = by_cap.get(name) {
+                record((*app).clone(), id);
+            }
+        }
+    }
     json!({"targets":targets,"local":host,"localId":presence["local"],"remaining":presence["remaining"],"installed":found,"managed":managed,"unavailable":missed,"door":local["cells"].is_array()})
 }
 fn github(s: &str) -> Option<String> {
