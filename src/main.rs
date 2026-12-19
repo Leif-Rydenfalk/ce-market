@@ -778,6 +778,13 @@ fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
     let op = args.first().map(String::as_str).unwrap_or("help");
     let target = args.get(1).map(String::as_str).unwrap_or("");
+    if op == "syntax" {
+        if let Err(e) = workshop::syntax(target) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if op == "prepare-game" {
         games::prepare(target).expect("prepare release");
         return;

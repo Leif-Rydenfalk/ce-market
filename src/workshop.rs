@@ -129,6 +129,88 @@ fn clean_room() -> Command {
     ]);
     c
 }
+// The editor streams the unsaved buffer on stdin. No project, host home or
+// project configuration is mounted. Only fixed parsers are allowed here.
+pub fn syntax(language: &str) -> Result<()> {
+    let mut c = clean_room();
+    c.env_clear()
+        .args(["--chdir", "/tmp", "--setenv", "HOME", "/tmp"]);
+    let kit =
+        home().join(".local/share/ce-store/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu");
+    let mut parser = match language {
+        "rust" => {
+            if kit.join("bin/rustfmt").is_file() {
+                c.arg("--ro-bind").arg(&kit).arg("/kit");
+                vec!["/kit/bin/rustfmt"]
+            } else if Path::new("/usr/bin/rustfmt").is_file() {
+                vec!["/usr/bin/rustfmt"]
+            } else {
+                return Err("Rust formatter unavailable".into());
+            }
+        }
+        "python" => vec![
+            "/usr/bin/python3",
+            "-I",
+            "-S",
+            "-B",
+            "-c",
+            r#"import json, sys
+try:
+    compile(sys.stdin.read(), '<stdin>', 'exec', dont_inherit=True)
+except SyntaxError as e:
+    print(json.dumps(dict(line=e.lineno or 1,column=e.offset or 1,message=e.msg)),file=sys.stderr)
+    sys.exit(1)"#,
+        ],
+        "javascript" | "commonjs" => {
+            let node = if Path::new("/usr/bin/node").is_file() {
+                "/usr/bin/node"
+            } else {
+                c.args(["--ro-bind", "/opt/node22/bin/node", "/node"]);
+                "/node"
+            };
+            vec![
+                node,
+                "--check",
+                if language == "commonjs" {
+                    "--input-type=commonjs"
+                } else {
+                    "--input-type=module"
+                },
+            ]
+        }
+        _ => return Err("Unsupported syntax checker".into()),
+    };
+    if language == "rust" {
+        parser.extend([
+            "--edition",
+            "2024",
+            "--emit",
+            "stdout",
+            "--config",
+            "skip_children=true",
+        ]);
+    }
+    let error = c
+        .args([
+            "/usr/bin/timeout",
+            "-k",
+            "1",
+            "4",
+            "/usr/bin/prlimit",
+            "--cpu=3",
+            "--core=0",
+            "--",
+        ])
+        .args(parser)
+        .stdout(Stdio::null())
+        .exec();
+    Err(err(error))
+}
+#[test]
+fn syntax_only_accepts_known_languages() {
+    assert!(syntax("custom").is_err());
+}
+
 fn craft(a: &Value, op: &str, file: &mut fs::File) -> Result<String> {
     let key = text(a, "key");
     let r = plan(a)?;

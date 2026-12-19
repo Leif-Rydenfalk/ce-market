@@ -10,9 +10,65 @@ function store(args, data) {
     proc.stdin.end(data ? JSON.stringify(data) : '');
   });
 }
+// Work on one unsaved buffer at a time. Never pass a file name or root to the parser.
+function parseIssue(language, stderr) {
+  const text=stderr.replace(/\x1b\[[0-9;]*m/g,'');
+  if(language==='python'){
+    try{return JSON.parse(text)}catch{return}
+  }
+  if(language==='rust'){
+    const at=text.match(/<stdin>:(\d+):(\d+)/), msg=text.match(/^error(?:\[\w+\])?: (.+)$/m);
+    if(at&&msg)return {line:+at[1],column:+at[2],message:msg[1]};
+    return;
+  }
+  const msg=text.match(/^SyntaxError: (.+)$/m);
+  const at=text.match(/\[stdin\]:(\d+)/);
+  if(!msg||!at)return;
+  const caret=text.split('\n').find(l=>/^\s*\^+\s*$/.test(l));
+  return {line:+at[1],column:caret?Math.max(1,caret.indexOf('^')+1):1,message:msg[1]};
+}
+
+function watchSyntax(context,ui) {
+  const marks=vscode.languages.createDiagnosticCollection('Market syntax');
+  const badge=ui.createStatusBarItem(vscode.StatusBarAlignment.Right,89);
+  badge.command='workbench.actions.view.problems';
+  badge.tooltip='Offline syntax check of the active buffer. Click for Problems. Dependencies and types are not checked.';
+  let timer,proc,sequence=0;
+  function refresh(){
+    const n=++sequence, doc=ui.activeTextEditor?.document;
+    clearTimeout(timer);if(proc){proc.kill();proc=null}
+    marks.clear();badge.hide();
+    if(!doc||!['file','untitled'].includes(doc.uri.scheme)||!['rust','javascript','python'].includes(doc.languageId))return;
+    const lang=doc.languageId==='javascript'&&doc.fileName.endsWith('.cjs')?'commonjs':doc.languageId;
+    if(doc.lineCount>30000||doc.offsetAt(doc.lineAt(doc.lineCount-1).range.end)>512000)return;
+    const version=doc.version;
+    badge.text='$(sync~spin) Syntax';badge.show();
+    timer=setTimeout(()=>{
+      const started=Date.now();
+      proc=execFile('/usr/local/bin/ce-store',['syntax',lang],{timeout:6000,maxBuffer:256*1024},(err,_,stderr)=>{
+        if(n!==sequence||doc.isClosed||version!==doc.version)return;
+        proc=null;
+        if(!err){badge.text='$(check) Syntax · '+(Date.now()-started)+' ms';return}
+        const issue=parseIssue(lang,stderr);
+        if(!issue){badge.text='$(circle-slash) Syntax unavailable';return}
+        const line=doc.lineAt(Math.min(Math.max(0,issue.line-1),doc.lineCount-1));
+        const pos=Math.min(line.text.length,issue.column-1);
+        const range=new vscode.Range(line.lineNumber,pos,line.lineNumber,Math.min(pos+1,line.text.length));
+        const error=new vscode.Diagnostic(range,issue.message,vscode.DiagnosticSeverity.Error);
+        error.source='Market syntax';marks.set(doc.uri,[error]);badge.text='$(error) Syntax';
+      });
+      proc.stdin.on('error',()=>{});proc.stdin.end(doc.getText());
+    },400);
+  }
+  context.subscriptions.push(marks,badge,ui.onDidChangeActiveTextEditor(refresh),
+    vscode.workspace.onDidChangeTextDocument(e=>{if(e.document===ui.activeTextEditor?.document)refresh()}),
+    {dispose(){sequence++;clearTimeout(timer);proc?.kill()}});
+  refresh();
+}
 exports.activate = context => {
   const ui = vscode.window;
   const app = process.env.CE_MARKET_PROJECT;
+  if(app)watchSyntax(context,ui);
   async function localTurn(question) {
     const r=await fetch('http://127.0.0.1:19743/copilot',{method:'POST',headers:{Origin:'http://127.0.0.1:19743','Content-Type':'application/json'},body:JSON.stringify({id:app,question})});
     const result=await r.json();
