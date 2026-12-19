@@ -6,10 +6,10 @@ static LAST: Mutex<Option<Instant>> = Mutex::new(None);
 fn rank(query: &str, ids: &[&str]) -> Result<String, String> {
     let _permit = assistant::MODEL
         .try_lock()
-        .map_err(|_| "Local model busy")?;
+        .map_err(|_| "CE-Net AI busy")?;
     let mut last = LAST.lock().unwrap();
     if last.is_some_and(|t| t.elapsed().as_secs() < 12) {
-        return Err("Local ranking is cooling down".into());
+        return Err("App ranking is cooling down".into());
     }
     *last = Some(Instant::now());
     drop(last);
@@ -114,7 +114,7 @@ fn provider(limit: u32) -> Result<(PathBuf, String), String> {
         .build()
         .get("http://127.0.0.1:19653/v1/models")
         .call()
-        .map_err(|_| "Local model unavailable")?
+        .map_err(|_| "CE-Net AI unavailable")?
         .into_json()
         .map_err(|_| "Missing model list")?;
     let model = models["data"]
@@ -123,7 +123,7 @@ fn provider(limit: u32) -> Result<(PathBuf, String), String> {
         .flatten()
         .filter_map(|m| m["id"].as_str())
         .find(|m| matches!(*m, "qwen4-35b-a3b" | "qwen/qwen4-35b-a3b" | "ce-local-auto"))
-        .ok_or("No supported local model")?;
+        .ok_or("No supported CE-Net AI model")?;
     let dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No private runtime")?)
         .join("ce-market-planner");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -146,7 +146,7 @@ pub fn chat(a: &Value, question: &str) -> Result<Value, String> {
             }
             guard
         })
-        .ok_or("The local model is busy. Try again shortly.")?;
+        .ok_or("CE-Net AI is busy. Try again shortly.")?;
     let (dir, model) = provider(420)?;
     let sessions = PathBuf::from(env::var_os("HOME").ok_or("Missing home")?)
         .join(".local/state/ce-store/conversations");
@@ -173,7 +173,7 @@ pub fn chat(a: &Value, question: &str) -> Result<Value, String> {
         .take(3200)
         .collect::<String>();
     if !result.status.success() || answer.is_empty() {
-        return Err("The local Pi session did not return an answer. Install and source actions are still available.".into());
+        return Err("The CE-Net AI session did not return an answer. Install and source actions are still available.".into());
     }
     Ok(json!({"answer":answer,"model":model,"session":id}))
 }

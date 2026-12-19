@@ -1,5 +1,5 @@
 //! Frozen builds. Only staged dependency manifests enter the online fetch step.
-//! The actual checkout and all build scripts run offline with a disposable target.
+//! The actual checkout and all build scripts run offline with a private per-project target.
 use super::*;
 const PHOTO: &str = "bcffebe568e5fcd5b9450b2e75bd52da63a85829f1b74dadd3ab8adc6e19790b";
 
@@ -156,9 +156,8 @@ fn stage(root: &Path, stage: &Path) -> Result<String> {
     }
     Ok(digest)
 }
-// A previously prepared local compiler cache can speed up cold starts. Its
-// lower layer remains immutable. Cargo writes only to an anonymous upper layer.
-fn checkpoint(src: &Path, cache: &Path) -> Option<PathBuf> {
+// Namespace compiler artifacts by toolchain, catalog repository and manifest digest.
+fn namespace(src: &Path, cache: &Path) -> Option<PathBuf> {
     let repo = src.strip_prefix(home().join("dev/Market")).ok()?;
     if repo.components().count() != 2 || !repo.iter().all(|part| part.to_str().is_some_and(valid)) {
         return None;
@@ -167,16 +166,64 @@ fn checkpoint(src: &Path, cache: &Path) -> Option<PathBuf> {
     if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    Some(Path::new("rust-1.100.0").join(repo).join(key))
+}
+fn checkpoint(src: &Path, cache: &Path) -> Option<PathBuf> {
     let dir = home()
-        .join(".local/share/ce-store/checkpoints/rust-1.100.0")
-        .join(repo)
-        .join(key);
+        .join(".local/share/ce-store/checkpoints")
+        .join(namespace(src, cache)?);
     if dir.canonicalize().ok()? != dir || !dir.join("debug/build").is_dir() {
         return None;
     }
     Some(dir)
 }
-fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
+const GIB: u64 = 1024 * 1024 * 1024;
+fn limits(used: u64, free: u64) -> Result<()> {
+    if free < 6 * GIB {
+        return Err("Less than 6 GiB free. Build paused to protect your files.".into());
+    }
+    if used >= 12 * GIB {
+        return Err(
+            "This project's compiler cache reached 12 GiB. Use a fresh build or archive the cache."
+                .into(),
+        );
+    }
+    Ok(())
+}
+pub(super) fn space(target: &Path) -> Result<()> {
+    let p = target.to_str().ok_or("Invalid cache path")?;
+    let used = run("/usr/bin/du", &["-sx", "--block-size=1", "--", p])?
+        .split_whitespace()
+        .next()
+        .and_then(|v| v.parse().ok())
+        .ok_or("Cannot measure compiler cache")?;
+    let free = run("/usr/bin/df", &["-B1", "--output=avail", "--", p])?
+        .split_whitespace()
+        .last()
+        .and_then(|v| v.parse().ok())
+        .ok_or("Cannot measure free space")?;
+    limits(used, free)
+}
+fn cache_dir(src: &Path, cache: &Path, seeded: bool) -> Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let root = home()
+        .join(".cache/ce-store/compiler")
+        .join(namespace(src, cache).ok_or("Unknown checkout")?)
+        .join(if seeded { "seeded" } else { "cold" });
+    for child in ["base", "changes", "work"] {
+        let p = root.join(child);
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&p)
+            .map_err(err)?;
+        if p.canonicalize().map_err(err)? != p {
+            return Err("Compiler cache requires a private local directory".into());
+        }
+    }
+    Ok(root)
+}
+fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool, writable: Option<&Path>) -> Command {
     let heavy = !fetch
         && cache.file_name().and_then(|n| n.to_str()) == Some(PHOTO)
         && src == home().join("dev/Market/storytold/photocraft");
@@ -249,7 +296,15 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
         .arg(cache)
         .arg("/cargo");
     } else {
-        if let Some(lower) = checkpoint(src, cache) {
+        if let Some(root) = writable {
+            let lower = checkpoint(src, cache).unwrap_or_else(|| root.join("base"));
+            cmd.arg("--overlay-src")
+                .arg(lower)
+                .arg("--overlay")
+                .arg(root.join("changes"))
+                .arg(root.join("work"))
+                .arg("/tmp/target");
+        } else if let Some(lower) = checkpoint(src, cache) {
             cmd.arg("--overlay-src")
                 .arg(lower)
                 .args(["--tmp-overlay", "/tmp/target"]);
@@ -265,6 +320,9 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
         ])
         .arg(cache)
         .arg("/cargo");
+    }
+    if !fetch {
+        cmd.args(["/usr/bin/prlimit", "--core=0", "--fsize=2147483648", "--"]);
     }
     cmd.args(["/usr/bin/timeout", "-k", "5", "1800", "/kit/bin/cargo"]);
     if fetch {
@@ -305,7 +363,7 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
     let ready = work.join(format!("{key}.ready"));
     if !ready.exists() {
         exec(
-            &mut room(&manifest, &cache, &kit, true),
+            &mut room(&manifest, &cache, &kit, true, None),
             file,
             "cargo fetch --locked · manifest only",
         )?;
@@ -316,8 +374,20 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
     if checkpoint(path, &cache).is_some() {
         log(file, "Reusing a local compiler checkpoint · read-only")?;
     }
+    let persistent = cache_dir(path, &cache, checkpoint(path, &cache).is_some())?;
+    let changes = persistent.join("changes");
+    space(&changes)?;
+    let resumed = fs::read_dir(&changes).map_err(err)?.next().is_some();
+    log(
+        file,
+        if resumed {
+            "Resuming private compiler cache"
+        } else {
+            "Saving compiler work automatically for this checkout"
+        },
+    )?;
     let started = std::time::Instant::now();
-    let mut command = room(path, &cache, &kit, false);
+    let mut command = room(path, &cache, &kit, false, Some(&persistent));
     let jobs = if command.get_args().any(|s| s == "-j1") {
         "1 job"
     } else {
@@ -326,10 +396,10 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
     exec(
         &mut command,
         file,
-        &format!("cargo build --frozen · offline · unoptimized · {jobs} · disposable output"),
+        &format!("cargo build --frozen · offline · unoptimized · {jobs} · private cache"),
     )?;
     Ok(format!(
-        "Offline build passed in {:.1} s. Temporary output discarded.",
+        "Offline build passed in {:.1} s. Compiler cache saved.",
         started.elapsed().as_secs_f64()
     ))
 }
@@ -352,9 +422,13 @@ fn network_only_for_fetch() {
             Path::new("/cache"),
             Path::new("/kit"),
             fetch,
+            Some(Path::new("/private")),
         );
         let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
         assert_eq!(args.contains(&"--share-net"), fetch);
+        assert_eq!(args.contains(&"--overlay"), !fetch);
+        assert_eq!(args.contains(&"/private/changes"), !fetch);
+        assert!(!args.contains(&"/private"));
         assert_eq!(args.contains(&"--bind"), fetch);
         assert_eq!(args.contains(&"--frozen"), !fetch);
         assert_eq!(args.contains(&"build"), !fetch);
@@ -388,8 +462,21 @@ fn heavy_profile_requires_project_and_manifest() {
         (&app, "other", false, false),
         (&home().join("dev/Market/other/app"), PHOTO, false, false),
     ] {
-        let cmd = room(src, Path::new(cache), Path::new("/kit"), fetch);
+        let cmd = room(src, Path::new(cache), Path::new("/kit"), fetch, None);
         assert_eq!(cmd.get_args().any(|s| s == "MemoryMax=5500M"), heavy);
         assert_eq!(cmd.get_args().any(|s| s == "-j1"), heavy);
     }
+}
+
+#[test]
+fn distinct_worktrees_and_manifests() {
+    let root = home().join("dev/Market");
+    let key = "a".repeat(64);
+    let other = "b".repeat(64);
+    let id = |name: &str, k: &str| namespace(&root.join(name), Path::new(k)).unwrap();
+    assert_ne!(id("sample/a", &key), id("sample/b", &key));
+    assert_ne!(id("sample/a", &key), id("sample/a", &other));
+    assert!(limits(GIB, 7 * GIB).is_ok());
+    assert!(limits(12 * GIB, 50 * GIB).is_err());
+    assert!(limits(0, 5 * GIB).is_err());
 }

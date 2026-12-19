@@ -78,7 +78,7 @@ exports.activate = context => {
   const log = ui.createOutputChannel('Market assistant');
   const status = ui.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   status.command = 'ceMarket.ask';
-  status.text = app?'$(comment-discussion) Pi · '+app.split(':').pop():'$(comment-discussion) Ask locally';
+  status.text = app?'$(comment-discussion) CE-Net AI · '+app.split(':').pop():'$(comment-discussion) Ask CE-Net AI';
   status.show();
   context.subscriptions.push(log, status);
   const command = (id, handler) => context.subscriptions.push(vscode.commands.registerCommand('ceMarket.' + id, async () => {
@@ -89,9 +89,9 @@ exports.activate = context => {
     if (mode === 'draft' && !ed) return;
     const selection = ed?.selection, revision = ed?.document.version;
     const selected = ed && !selection.isEmpty ? ed.document.getText(selection).slice(0,850) : '';
-    const input = await ui.showInputBox({title:mode === 'ask' ? 'Ask the local assistant' : 'Draft at cursor', prompt: selected ? 'Include the first 850 selected characters with this question' : 'Only your question goes to the local model'});
+    const input = await ui.showInputBox({title:mode === 'ask' ? 'Ask CE-Net AI' : 'Draft at cursor', prompt: selected ? 'Include the first 850 selected characters with this question' : 'No editor selection included'});
     if (!input) return;
-    const {answer} = await ui.withProgress({location:vscode.ProgressLocation.Notification,title:'Working locally'},() =>
+    const {answer} = await ui.withProgress({location:vscode.ProgressLocation.Notification,title:'Asking CE-Net AI…'},() =>
       app ? localTurn((mode==='draft'?'Draft text for the editor. ':'')+input+(selected?'\nSelected text:\n'+selected:'')) :
       store(['assist','-'],{id:'system:code',mode,question:input+(selected?'\nSelected text:\n'+selected:'')}));
     log.appendLine(answer); log.show(true);

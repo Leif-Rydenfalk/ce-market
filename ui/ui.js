@@ -10,30 +10,31 @@ async function api(path,data){let r=await fetch('/'+path,data?{method:'POST',hea
  if(['install','update','uninstall','open','estimate','play','versions','select','terminal','projects','publish','reviews','post','tools','inventory','item','directory','cancel'].includes(path))explain(path,v.error);
  throw Error(v.error||'Request failed')
  }return v}
-const helper=add(document.body,'dialog','','helpPanel'),helpButton=btn($('aside'),'Ask local AI',toggleHelp,'helpButton');
-helper.ariaLabel='Local AI help';
-const heading=add(helper,'div','','row');add(heading,'h2','Market help');
+const helper=add(document.body,'dialog','','helpPanel'),helpButton=btn($('aside'),'Ask CE-Net AI',toggleHelp,'helpButton');
+helper.ariaLabel='CE-Net AI help';
+const heading=add(helper,'div','','row');add(heading,'h2','CE-Net AI');
 const closeHelp=btn(heading,'×',()=>helper.close(),'hide');closeHelp.ariaLabel='Close help';
 const toggleLabel=add(helper,'label','','autoHelp'),automatic=add(toggleLabel,'input');
 automatic.type='checkbox';automatic.disabled=true;add(toggleLabel,'span','Explain errors automatically');
-add(helper,'p','Local model · Up to 6 help requests per 10 minutes. Automatic help uses error categories only.','fine');
-btn(helper,'See service health',()=>{helper.close();location.hash='Resources'},'link');
+add(helper,'p','Up to 6 help requests per 10 minutes. Automatic help uses error categories only.','fine');
 const context=add(helper,'strong','Ask about Market'),reply=add(helper,'p','Open an app page and ask me to install it, open it, or prepare its source in VS Code.','answer');
 const ask=add(helper,'form'),question=add(ask,'textarea');question.placeholder='What do you need help with?';question.maxLength=350;question.required=true;
-const send=add(ask,'button','Ask locally','primary');
-btn(helper,'Clear context',()=>{helpSequence++;question.value='';context.textContent='Ask about Market';reply.textContent='';helpEvent='help';helpCategory='';question.focus()},'link');
+const send=add(ask,'button','Ask CE-Net AI','primary');
+const helpLinks=add(helper,'div','','row');
+btn(helpLinks,'Clear context',()=>{helpSequence++;question.value='';context.textContent='Ask about Market';reply.textContent='';helpEvent='help';helpCategory='';question.focus()},'link');
+btn(helpLinks,'See service health',()=>{helper.close();location.hash='Resources'},'link');
 let helpSequence=0,helpEvent='help',helpCategory='';
 function toggleHelp(){
  if(meshBox.open)meshBox.close();
  if(helper.open)return helper.close();
  if(task.open)task.close();
- helper.show();helpButton.textContent='Ask local AI';question.focus()
+ helper.show();helpButton.textContent='Ask CE-Net AI';question.focus()
 }
 function presentHelp(v,title,event){
  if(!v||v.state==='off')return;
  if(event){helpEvent=event;helpCategory=v.category||''}
  context.textContent=title;
- const label={controls:'Market controls',local:'Local AI',cached:'Saved guidance',busy:'Model busy',limited:'Limit reached',offline:'Model unavailable'}[v.state]||'Help';
+ const label={controls:'Market controls',local:'CE-Net AI',cached:'Saved guidance',busy:'Model busy',limited:'Limit reached',offline:'Model unavailable'}[v.state]||'Help';
  reply.textContent=label+' · '+(v.answer||v.hint)+(v.retry_seconds?' Try again in '+Math.ceil(v.retry_seconds/60)+' min.':'');
  if(!helper.open)helpButton.textContent='View guidance'
 }
@@ -54,7 +55,7 @@ async function explain(event,error){
 }
 ask.onsubmit=async e=>{
  e.preventDefault();const value=question.value.trim();if(!value||send.disabled)return;
- send.disabled=true;const n=++helpSequence;context.textContent='Your question';reply.textContent='Asking the local model…';
+ send.disabled=true;const n=++helpSequence;context.textContent='Your question';reply.textContent='Asking CE-Net AI…';
  try{
  const selected=screen.startsWith('item/')?pick(decodeURIComponent(screen.slice(5))):null;
  const candidates=apps.filter(a=>a.name?.length>=3&&value.toLowerCase().includes(a.name.toLowerCase())&&commandIntent(value,a));
@@ -209,7 +210,7 @@ function workspace(name){
        if(r.advice){
          add(event,'p',r.advice.hint);
          if(r.advice.answer&&r.advice.answer!==r.advice.hint){
-           let advice=add(event,'details');add(advice,'summary','Local AI explanation');add(advice,'p',r.advice.answer);
+           let advice=add(event,'details');add(advice,'summary','CE-Net AI explanation');add(advice,'p',r.advice.answer);
            advice.open=opened.has(r.group+r.state);advice.ontoggle=()=>{if(advice.isConnected){if(advice.open)opened.add(r.group+r.state);else opened.delete(r.group+r.state)}}
          }
        }else add(event,'p',automatic.checked?'Checking for guidance…':'Automatic help is off.','fine')
@@ -410,10 +411,10 @@ async function recipes(a){
  try{
  let r=await api('recipe',{id:a.id});if(!box.isConnected)return;
  let matches=r.ids.map(pick).filter(Boolean);
- note.textContent=({source:'Same GitHub project · Installs the Flathub edition. Review the publisher before installing.',pi:'Pi suggestions · Similar names only. Check each project before choosing.',similar:'Similar names · Source identity has not been confirmed.',unavailable:'No matching desktop package. This source needs an isolated build recipe.'})[r.mode];
+ note.textContent=({source:'Same GitHub project · Installs the Flathub edition. Review the publisher before installing.',pi:'CE-Net AI suggestions · Similar names only. Check each project before choosing.',similar:'Similar names · Source identity has not been confirmed.',unavailable:'No matching desktop package. This source needs an isolated build recipe.'})[r.mode];
  if(r.mode==='unavailable'&&editable(a)&&a.tags?.includes('rust')){
    top.querySelector('strong').textContent='Build from source';
-   note.textContent='Test build downloads the locked dependencies and compiles your checkout offline. The output is temporary. Open the project in VS Code to edit it.';
+   note.textContent='Test build downloads the locked dependencies and compiles your checkout offline. Compiler work stays in a private cache on this device for faster retries.';
  }
  for(const app of matches){
  const row=add(box,'div','','row');btn(row,app.name+' · '+app.key,()=>location.hash=route(app),'link');
@@ -432,7 +433,7 @@ function actions(parent,a){
  if(a.nativeBytes&&local)btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
  if(editable(a))btn(buttons,'Edit in VS Code',()=>transaction(a,'edit'));
  if(installable(a))btn(buttons,'Install on device',()=>deploy(a));
- if(editable(a)&&(a.nativeBytes||a.tags?.includes('rust')))btn(buttons,'Test build',()=>transaction(a,'build')).title='Fetch locked dependencies and compile offline in a temporary workspace';
+ if(editable(a)&&(a.nativeBytes||a.tags?.includes('rust')))btn(buttons,'Test build',()=>transaction(a,'build')).title='Compile offline and save the compiler cache on this device';
  if(a.kind==='flatpak'&&devices.managed?.includes(a.id)){
    btn(buttons,'Update',()=>transaction(a,'update'));
    btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
@@ -487,7 +488,7 @@ function packageInfo(a){
  }catch(e){name.textContent=e.message;speed.hidden=true}})();
  return p
 }
-const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper.open)helper.close();if(meshBox.open)meshBox.close();if(task.open)task.close();else task.show()},'activity');
+const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper.open)helper.close();if(meshBox.open)meshBox.close();if(task.open)task.close();else{task.show();if(view?.details.open)view.log.scrollTop=view.log.scrollHeight}},'activity');
 activity.hidden=true;
 let current=null,view=null,checking=false,submitting=false,refreshTask;
 const active=j=>j&&['running','cancelling'].includes(j.state);
@@ -505,6 +506,7 @@ function makeTask(a,op){
  let message=add(task,'p','','message'),bar=add(task,'progress');bar.max=100;bar.hidden=true;
  if(steps){unit=add(task,'code','','buildUnit');unit.hidden=true}
  let details=add(task,'details');add(details,'summary','Command & details');let log=add(details,'pre');
+ details.ontoggle=()=>{if(details.open)log.scrollTop=log.scrollHeight};
  let row=add(task,'div','','taskActions');
  return {status,message,bar,details,log,row,clock,steps,unit}
 }
@@ -576,9 +578,9 @@ async function coachTask(a,j){
  const q=j.op==='edit'?'I requested an editable source checkout. In one short sentence explain what to inspect first in this project. Do not claim any task succeeded.':'I requested installation. Suggest the first useful thing to do in this app in one short sentence. Do not claim installation succeeded.';
  const result=await api('copilot',{id:a.id,question:q});
  if(current?.ticket===j.ticket&&['cancelled','error'].includes(current.state))return;
- remember(a,'Pi · local',result.answer);
+ remember(a,'CE-Net AI',result.answer);
  if(current?.ticket===j.ticket&&view){
- const hint=add(task,'div','','advice');add(hint,'strong','Pi · '+a.name);add(hint,'p',result.answer)
+ const hint=add(task,'div','','advice');add(hint,'strong','CE-Net AI · '+a.name);add(hint,'p',result.answer)
  }
  }catch{}
 }
@@ -587,7 +589,7 @@ function renderTask(j){
  if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for the worker…';view.details.open=j.op==='build'||j.op==='edit'||!!pick(j.id)?.nativeBytes}
  if(j.advice&&j.advice.state!=='off'&&(fresh||!current?.advice)){
    presentHelp(j.advice,j.name+' · '+verbs[j.op],j.op);
-   const advice=add(task,'div','','advice');add(advice,'strong',j.advice.answer?'Local guidance':'Suggested check');add(advice,'p',j.advice.answer||j.advice.hint);
+   const advice=add(task,'div','','advice');add(advice,'strong',j.advice.answer?'CE-Net AI guidance':'Suggested check');add(advice,'p',j.advice.answer||j.advice.hint);
    btn(advice,'Ask a follow-up',toggleHelp,'link')
  }
  current=j;activity.hidden=false;
@@ -604,11 +606,11 @@ function renderTask(j){
  let cancel=btn(row,'Cancel download',async()=>{
  cancel.disabled=true;try{const v=await api('cancel',{id:j.id,ticket:j.ticket});renderTask(v)}catch(e){message.textContent=e.message;cancel.disabled=false}
  },'danger');
- if(j.op==='uninstall')cancel.textContent='Cancel removal';if(j.op==='build')cancel.textContent='Cancel build';if(j.op==='edit')cancel.textContent='Cancel checkout';
+ if(j.op==='uninstall')cancel.textContent='Cancel removal';if(j.op==='build'){cancel.textContent='Cancel build';cancel.title='Stop compilation and keep completed work for the next build'}if(j.op==='edit')cancel.textContent='Cancel checkout';
  }
  }else{
  btn(row,'Dismiss',()=>{localStorage.setItem('finished',j.ticket);task.close();activity.hidden=true;current=null;view=null});
- if(j.state!=='done'&&pick(j.id))btn(row,'Try again',()=>transaction(pick(j.id),j.op),'primary');
+ if(j.state!=='done'&&pick(j.id))btn(row,j.op==='build'&&j.state==='cancelled'?'Resume build':'Try again',()=>transaction(pick(j.id),j.op),'primary');
  if(j.state==='done'&&j.op==='install'&&pick(j.id))btn(row,'Open',e=>launch(pick(j.id),'open',e.currentTarget),'primary');
  }
  if(j.op==='build'&&['error','done'].includes(j.state)&&editable(pick(j.id)||{}))btn(row,'Edit in VS Code',()=>transaction(pick(j.id),'edit'));
@@ -637,7 +639,9 @@ async function pollTask(){
  const ui=view;
  let progress=await api('progress',{id:j.id});
  if(ui!==view||!progress.lines.length)return;
- ui.log.textContent=progress.lines.join('\n');if(ui.details.open)ui.log.scrollTop=ui.log.scrollHeight;
+ const follow=ui.log.scrollHeight-ui.log.scrollTop-ui.log.clientHeight<12;
+ const text=progress.lines.join('\n');
+ if(ui.log.textContent!==text){ui.log.textContent=text;if(ui.details.open&&follow)ui.log.scrollTop=ui.log.scrollHeight}
  if(j.op==='build'){if(current.state===j.state)buildProgress(ui,j,progress.lines);return}
  if(j.state==='running'&&current.state==='running'){
  const line=progress.lines.at(-1),step=line.match(/(\d+)\/(\d+)/),speed=line.match(/([\d.]+)\s*([kKMGT]?B\/s)/),eta=line.match(/\d+:\d+\s*$/);
@@ -688,7 +692,7 @@ function remember(a,role,value){
 function renderChat(list,a){
  list.replaceChildren();
  for(const r of messages(a)){
- let item=add(list,'div','',r.role==='You'?'utterance mine':'utterance');add(item,'small',r.role);add(item,'p',r.value)
+ let item=add(list,'div','',r.role==='You'?'utterance mine':'utterance');add(item,'small',['Pi · local','Local AI'].includes(r.role)?'CE-Net AI':r.role);add(item,'p',r.value)
  }
  list.scrollTop=list.scrollHeight
 }
@@ -721,13 +725,13 @@ async function talk(a,value){
    else if(submitting||active(current)){if(helper.open)helper.close();if(!task.open)task.show();response='Another task is running. You can watch or cancel it in Downloads.'}
    else{
      await transaction(jobApp,op);
-     response=current?.id===jobApp.id?(op==='build'?'Testing a temporary build of '+jobApp.name+'.':op==='edit'?'Preparing a local checkout for VS Code.':'Installing '+jobApp.name+'.')+' Follow the live log in Downloads.':view?.message.textContent||'Task not started.'
+     response=current?.id===jobApp.id?(op==='build'?'Testing a local build of '+jobApp.name+'.':op==='edit'?'Preparing a local checkout for VS Code.':'Installing '+jobApp.name+'.')+' Follow the live log in Downloads.':view?.message.textContent||'Task not started.'
    }
  }else if(a.kind==='pkg'){
-   const result=await api('assist',{mode:'ask',id:a.id,question:value});remember(a,'Local AI',result.answer);return result.answer
+   const result=await api('assist',{mode:'ask',id:a.id,question:value});remember(a,'CE-Net AI',result.answer);return result.answer
  }else{
    const result=await api('copilot',{id:a.id,question:value});
-   remember(a,'Pi · local',result.answer);return result.answer
+   remember(a,'CE-Net AI',result.answer);return result.answer
  }
  }catch(e){response=e.message}
  remember(a,'Market',response);return response
@@ -737,18 +741,18 @@ const editable=a=>a.kind!=='pkg'&&a.github?.length===1;
 function conversation(box,a){
  const list=add(box,'div','','conversation');list.dataset.id=a.id;list.setAttribute('aria-live','polite');renderChat(list,a);
  const form=add(box,'form'),input=add(form,'input');input.placeholder='Install it, open in VS Code, or ask a question…';input.maxLength=500;input.required=true;
- const send=add(form,'button','Ask locally'),state=add(box,'small','','fine');
+ const send=add(form,'button','Ask CE-Net AI'),state=add(box,'small','','fine');
  form.onsubmit=async e=>{
    e.preventDefault();let value=input.value.trim();if(!value||send.disabled)return;
-   input.value='';send.disabled=true;state.textContent=commandIntent(value,a)?'Checking the app…':'Pi is thinking locally…';
+   input.value='';send.disabled=true;state.textContent=commandIntent(value,a)?'Checking the app…':'Asking CE-Net AI…';
    try{await talk(a,value)}finally{send.disabled=false;state.textContent='';input.focus()}
  }
 }
 function guide(a,ready){
- let box=add(page,'div','','package'),top=add(box,'div','','row');add(top,'strong',a.kind==='pkg'?'App guide':'Pi · '+a.name);
+ let box=add(page,'div','','package'),top=add(box,'div','','row');add(top,'strong',a.kind==='pkg'?'App guide':'CE-Net AI · '+a.name);
  const toggle=btn(top,'',()=>{localStorage.setItem('guides',enabled()?'off':'on');draw()});
  function enabled(){return localStorage.getItem('guides')!=='off'}
- toggle.textContent=enabled()?'Turn off':'Enable local AI';
+ toggle.textContent=enabled()?'Turn off':'Enable CE-Net AI';
  if(!enabled()){conversation(box,a);return}
  let copy=add(box,'p','Checking saved guides…'),tags=add(box,'div','','row'),status=add(box,'small','','fine');
  const start=setTimeout(async()=>{await ready;if(!box.isConnected)return;
@@ -773,7 +777,7 @@ function detail(a){
  if(a.kind==='pkg')add(page,'p',(a.version||'Version unknown')+' · Distribution package','fine');
  const ready=['repo','pkg'].includes(a.kind)?recipes(a):null;
  if(['flatpak','pkg','repo','web','craft','game'].includes(a.kind))guide(a,ready);
- else{const thread=add(page,'section','','package');add(thread,'strong','Pi · '+a.name);conversation(thread,a)}
+ else{const thread=add(page,'section','','package');add(thread,'strong','CE-Net AI · '+a.name);conversation(thread,a)}
  if(a.github?.length){
  const url='/readme/'+a.github[0].replace('/','__')+'.png', preview=add(page,'details');
  preview.hidden=true;add(preview,'summary','GitHub README preview');

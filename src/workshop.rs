@@ -33,7 +33,7 @@ pub fn enrich(apps: &mut Apps) {
         "id":market,"kind":"repo","name":"CE Market","category":"GitHub",
         "key":"leif-rydenfalk__ce-market","tags":["rust","development"],"images":[],
         "github":["leif-rydenfalk/ce-market"],"url":"https://github.com/Leif-Rydenfalk/ce-market",
-        "summary":"Source for the Market catalog, installer and local assistant."
+        "summary":"Source for the Market catalog, installer and CE-Net AI assistant."
     }));
     let releases = plans();
     for (name, r) in releases.as_object().unwrap() {
@@ -72,6 +72,12 @@ fn exec(c: &mut Command, file: &mut fs::File, step: &str) -> Result<()> {
     check()?;
     log(file, step)?;
     let bounded = c.get_program() == "/usr/bin/systemd-run";
+    let cache = c
+        .get_args()
+        .skip_while(|a| *a != "--overlay")
+        .nth(1)
+        .map(PathBuf::from);
+    let mut measured = std::time::Instant::now();
     let mut proc = c
         .process_group(0)
         .stdin(Stdio::null())
@@ -141,11 +147,24 @@ fn exec(c: &mut Command, file: &mut fs::File, step: &str) -> Result<()> {
             }
             return Err(format!("{step} failed. See command details."));
         }
-        if handling::cancelled() {
+        let limit = if measured.elapsed() >= Duration::from_secs(5) {
+            measured = std::time::Instant::now();
+            cache.as_deref().and_then(|p| builder::space(p).err())
+        } else {
+            None
+        };
+        if handling::cancelled() || limit.is_some() {
             let _ = Command::new("/bin/kill")
                 .args(["-TERM", "--", &format!("-{}", proc.id())])
                 .status();
             let _ = proc.wait();
+            if let Some(t) = reader.take() {
+                let _ = t.join();
+            }
+            if let Some(msg) = limit {
+                log(file, &msg)?;
+                return Err(msg);
+            }
             return Err("Cancelled".into());
         }
         thread::sleep(Duration::from_millis(150))
