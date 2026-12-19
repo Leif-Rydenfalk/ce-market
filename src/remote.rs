@@ -1,0 +1,157 @@
+//! An installation grant covers exactly one catalog app on the receiving device.
+use super::*;
+pub fn node(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn check(data: &Value) -> Result<(&str, &str, &str), String> {
+    let id = text(data, "id");
+    let op = text(data, "action");
+    let ticket = text(data, "ticket");
+    if !id.strip_prefix("flatpak:").is_some_and(valid) {
+        return Err("Select a published Flatpak application".into());
+    }
+    match op {
+        "estimate" | "install" if ticket.is_empty() => (),
+        "status" | "cancel"
+            if !ticket.is_empty()
+                && ticket.len() <= 32
+                && ticket.bytes().all(|c| c.is_ascii_digit()) =>
+        {
+            ()
+        }
+        _ => return Err("Invalid deployment request".into()),
+    }
+    Ok((id, op, ticket))
+}
+pub fn send(data: &Value) -> Result<Value, String> {
+    let (id, op, ticket) = check(data)?;
+    let dest = text(data, "node");
+    if !node(dest) {
+        return Err("Choose a device or enter its complete CE-Net ID".into());
+    }
+    let mut cmd = Command::new("timeout");
+    cmd.args([
+        "42s",
+        "app-control",
+        "market",
+        "deploy",
+        "--on",
+        dest,
+        "--arg",
+        &format!("id={id}"),
+        "--arg",
+        &format!("action={op}"),
+    ]);
+    if !ticket.is_empty() {
+        cmd.args(["--arg", &format!("ticket={ticket}")]);
+    }
+    let output = cmd
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| "CE-Net app control is unavailable")?;
+    let v: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "Destination did not answer. Check its Market before retrying.")?;
+    if !output.status.success() || v["ok"] == false {
+        return Err(text(&v, "error").chars().take(240).collect());
+    }
+    if v["id"] != id || v["node"] != dest || (!ticket.is_empty() && v["ticket"] != ticket) {
+        return Err("The destination did not confirm the requested app and task".into());
+    }
+    Ok(v)
+}
+fn owned(job: &Value, data: &Value) -> bool {
+    !text(data, "sender").is_empty()
+        && job["owner"] == data["sender"]
+        && job["id"] == data["id"]
+        && job["ticket"] == data["ticket"]
+        && job["op"] == "install"
+}
+pub fn receive(apps: &Apps, data: &Value) -> Result<Value, String> {
+    let (id, op, _) = check(data)?;
+    let owner = text(data, "sender");
+    if !node(owner) || !node(text(data, "destination")) {
+        return Err("Missing CE-Net identity".into());
+    }
+    let a = apps
+        .get(id)
+        .filter(|a| a["kind"] == "flatpak" && format!("flatpak:{}", text(a, "key")) == id)
+        .ok_or("App unavailable on this device")?;
+    let mut out = json!({"id":id,"node":data["destination"]});
+    if matches!(op, "estimate" | "install") {
+        handling::check_source()?
+    }
+    if op == "estimate" {
+        let plan = handling::details(a, "estimate")?;
+        for k in ["download", "disk", "runtime", "installed", "reference"] {
+            out[k] = plan[k].clone()
+        }
+        return Ok(out);
+    }
+    let job = if op == "install" {
+        handling::start_for(a, "install", owner)?
+    } else {
+        let j = handling::job();
+        if !owned(&j, data) {
+            return Err("No matching active or recent deployment".into());
+        }
+        if op == "cancel" {
+            handling::cancel(data)?
+        } else {
+            j
+        }
+    };
+    out["ticket"] = job["ticket"].clone();
+    out["state"] = job["state"].clone();
+    if job["state"] == "running" {
+        if let Ok(progress) = handling::details(a, "progress") {
+            out["percent"] = progress["percent"].clone();
+        }
+    }
+    Ok(out)
+}
+#[test]
+fn scoped() {
+    let j = json!({"owner":"one","id":"flatpak:app.example.One","op":"install","ticket":"32"});
+    let mut d = json!({"sender":"one","id":j["id"],"action":"cancel","ticket":"32"});
+    assert!(owned(&j, &d) && check(&d).is_ok());
+    for field in ["sender", "id", "ticket"] {
+        let mut x = d.clone();
+        x[field] = json!("two");
+        assert!(!owned(&j, &x));
+    }
+    d["action"] = json!("terminal");
+    assert!(check(&d).is_err());
+    assert!(!node("local") && !node(&"z".repeat(64)));
+}
+pub fn compute() -> Result<Value, String> {
+    let url = run("ce-resolve", &["ce://econ/exchange"])?;
+    let port = url
+        .trim_end_matches('/')
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or("Local exchange unavailable")?;
+    let state: Value = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(Duration::from_secs(3))
+        .build()
+        .get(&format!("http://127.0.0.1:{port}/v1/state"))
+        .call()
+        .map_err(|_| "Exchange is offline")?
+        .into_json()
+        .map_err(|_| "Invalid exchange response")?;
+    let p = &state["policy"];
+    let mut rates = json!({});
+    for (kind, field) in [
+        ("llm_infer", "price_per_1k_tokens_kes"),
+        ("build_task", "price_per_cpu_min_kes"),
+        ("rpc_slice", "price_per_rpc_gb_hr_kes"),
+    ] {
+        rates[kind] = json!(p[field]
+            .as_f64()
+            .filter(|n| *n >= 0.)
+            .ok_or("Missing exchange rate")?);
+    }
+    Ok(
+        json!({"rates":rates,"mode":p["approval_mode"],"currency":"KES","updated":p["updated_unix"]}),
+    )
+}

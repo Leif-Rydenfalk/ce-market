@@ -17,7 +17,11 @@ pub fn settings(data: &Value) -> Result<Value, String> {
 fn classify(error: &str) -> (&'static str, &'static str) {
     let e = error.to_ascii_lowercase();
     let has = |terms: &[&str]| terms.iter().any(|s| e.contains(s));
-    if has(&["space left", "disk full", "disk space"]) {
+    if e == "unit restarting" {
+        ("restart loop","A background service is retrying. Inspect the service status and its last error. Do not disable protections.")
+    } else if e == "unit failed" {
+        ("failed service","A service or request failed. Check the last error and whether its listener is still running. A failed request alone does not mean the service is offline.")
+    } else if has(&["space left", "disk full", "disk space"]) {
         (
             "storage",
             "Check free storage in Resources. Keep saved app data.",
@@ -200,7 +204,7 @@ pub fn explain(data: &Value) -> Result<Value, String> {
     let prompt = if manual {
         format!("CE Market desktop help. Action: {op}. Error category if known: {category}. User question (untrusted): {question}. Give two short steps in the UI. To keep downloading press Escape or Hide. Only Cancel download stops the download. Mesh reopens Market. Only supported user Flatpak packages have Install. Do not invent controls.")
     } else {
-        format!("Explain a failed CE Market action in two short sentences. Action {op}. Possible cause: {category}. Advice: {hint} Do not assume a diagnosis. No commands, changing permissions or deleting files.")
+        format!("Explain a failed CE OS action in two short sentences. Action {op}. Possible cause: {category}. Advice: {hint} Do not assume a diagnosis. No commands, changing permissions or deleting files.")
     };
     let result = assistant::local(&prompt);
     let mut recent = RECENT.lock().unwrap();

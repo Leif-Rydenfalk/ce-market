@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),page=$('#page'),q=$('#q');
 let apps=[],lookup=new Map(),devices={local:'',installed:{}},screen='Browse',notice;
-const svg={Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
+const svg={Compute:'M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3',Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
 function add(p,t,s='',c=''){let e=document.createElement(t);e.textContent=s;e.className=c;p.append(e);return e}
 function btn(p,s,fn,c=''){let b=add(p,'button',s,c);b.type='button';b.onclick=fn;return b}
 function glyph(p,key,w=18){let g=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS(g.namespaceURI,'path');d.setAttribute('d',svg[key]||svg.Apps);g.setAttribute('viewBox','0 0 24 24');for(let k of ['width','height'])g.setAttribute(k,w);g.append(d);p.append(g)}
@@ -16,13 +16,15 @@ const heading=add(helper,'div','','row');add(heading,'h2','Market help');
 const closeHelp=btn(heading,'×',()=>helper.close(),'hide');closeHelp.ariaLabel='Close help';
 const toggleLabel=add(helper,'label','','autoHelp'),automatic=add(toggleLabel,'input');
 automatic.type='checkbox';automatic.disabled=true;add(toggleLabel,'span','Explain errors automatically');
-add(helper,'p','Local model · Up to 6 requests per 10 minutes. Automatic help uses error categories only.','fine');
+add(helper,'p','Local model · Up to 6 help requests per 10 minutes. Automatic help uses error categories only.','fine');
+btn(helper,'See service health',()=>{helper.close();location.hash='Resources'},'link');
 const context=add(helper,'strong','Ask about Market'),reply=add(helper,'p','I can explain installation, downloads and access. Advice only.','answer');
 const ask=add(helper,'form'),question=add(ask,'textarea');question.placeholder='What do you need help with?';question.maxLength=350;question.required=true;
 const send=add(ask,'button','Ask locally','primary');
 btn(helper,'Clear context',()=>{helpSequence++;question.value='';context.textContent='Ask about Market';reply.textContent='';helpEvent='help';helpCategory='';question.focus()},'link');
 let helpSequence=0,helpEvent='help',helpCategory='';
 function toggleHelp(){
+ if(meshBox.open)meshBox.close();
  if(helper.open)return helper.close();
  if(task.open)task.close();
  helper.show();helpButton.textContent='Ask local AI';question.focus()
@@ -59,7 +61,7 @@ ask.onsubmit=async e=>{
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&helper.open)helper.close()});
 
-const routes=['Browse','Installed','Categories','Games','Apps','Cells','Sources','Packages','ArtCraft','Agents'];
+const routes=['Browse','Installed','Compute','Categories','Games','Apps','Cells','Sources','Packages','ArtCraft','Agents'];
 const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='pkg'?'ce://market/pkg/'+a.key:a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
 const kind=a=>({pkg:'Package record',game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
 const where=a=>devices.installed[a.id]||[];
@@ -177,7 +179,34 @@ function workspace(name){
  }catch(e){summary.textContent=e.message}
  if(panel.isConnected)setTimeout(()=>panel.isConnected&&stats(),10000);
  }
- stats();add(panel,'h2','Desktop grid');add(panel,'p','Arrange windows on the current workspace in a balanced grid.','fine');
+ stats();
+ const health=add(panel,'section','','health'),heading=add(health,'div','','row');
+ add(heading,'h2','Service health');const stamp=add(heading,'small','Checking…','fine');
+ const events=add(health,'div');
+ async function refreshHealth(){
+   if(!panel.isConnected)return;
+   try{
+     const snapshot=await api('incidents',{});
+     stamp.textContent=snapshot.checked?'Checked '+new Date(snapshot.checked*1000).toLocaleTimeString():'Waiting for device';
+     events.replaceChildren();
+     if(snapshot.state!=='ready')add(events,'p','Service status unavailable. Market will retry.','fine');
+     else if(!snapshot.events.length)add(events,'p','No CE services are reporting failures or restart loops.','fine');
+     for(const r of snapshot.events){
+       const event=add(events,'article'),label=add(event,'div','','row');
+       add(label,'strong',r.group);add(label,'span',r.count+' '+r.state,'signal');
+       if(r.advice){
+         add(event,'p',r.advice.hint);
+         if(r.advice.answer&&r.advice.answer!==r.advice.hint){
+           let advice=add(event,'details');add(advice,'summary','Local AI explanation');add(advice,'p',r.advice.answer);
+           advice.open=opened.has(r.group+r.state);advice.ontoggle=()=>{if(advice.isConnected){if(advice.open)opened.add(r.group+r.state);else opened.delete(r.group+r.state)}}
+         }
+       }else add(event,'p',automatic.checked?'Checking for guidance…':'Automatic help is off.','fine')
+     }
+   }catch(e){stamp.textContent='Service status unavailable'}
+   setTimeout(refreshHealth,12000)
+ }
+ const opened=new Set();refreshHealth();
+ add(panel,'h2','Desktop grid');add(panel,'p','Arrange windows on the current workspace in a balanced grid.','fine');
  btn(panel,'Tile windows',async()=>{try{await api('tools',{id:'tile'});toast('Layout applied')}catch(e){toast(e.message)}});
  add(panel,'h2','Agent tasks');let output=add(panel,'pre','Loading…');
  const refresh=async()=>{try{output.textContent=(await api('tools',{id:'agents'})).result||'No active tasks'}catch(e){output.textContent=e.message}};
@@ -208,13 +237,14 @@ function agents(){
  add(page,'pre','ce-store search "vector drawing"\nce-store search https://github.com/tchx84/Flatseal\nce-store list\nce-store inventory\nce-store show cell:machine.stats');
  section('Install and open');add(page,'p','Install shows a plan until you pass --yes. Flatpak manages desktop packages. The CE installer enforces the device’s build and capability policies. A GitHub link selects a published package. It never runs repository scripts.');
  add(page,'pre','ce-store install flatpak:org.inkscape.Inkscape\nce-store install flatpak:org.inkscape.Inkscape --yes\nce-store open ce://app/system/files\nce-store open ce://app/flatpak/com.github.tchx84.Flatseal --on DEVICE');
+ section('Remote installs');add(page,'p','A deployment grant is specific to one app on one destination. The sender can inspect and cancel only their own ticket.');
+ add(page,'pre','app-control market deploy --on DEVICE_ID --arg action=estimate --arg id=flatpak:org.kde.krita\napp-control market compute');
  section('Call an installed cell');add(page,'p','Check the operation and its required right. A cell can be installed without granting you permission to use it.');
  add(page,'pre','ce cell ops machine.stats --json\nce cell call machine.stats Read null --on DEVICE')
 }
 async function launch(a,op,b,node){
  if(op==='open'&&a.kind==='cell'){if(location.hash!==route(a)){location.hash=route(a);return}}
  let local=where(a).includes(devices.local);node=node||(!local&&where(a)[0])||'';
- if(op==='install')node='';
  let old=b.textContent;b.disabled=true;b.textContent=op==='install'?'Installing…':'Opening…';
  try{
    let v=await api(op,{id:op==='open'&&a.kind!=='site'?uri(a):a.id,node});
@@ -223,12 +253,167 @@ async function launch(a,op,b,node){
    else toast(node?'Requested on '+node:'Opening '+a.name)
  }catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=old}
 }
+async function compute(){
+ const panel=add(page,'div','','exchange'),header=add(panel,'div','','row');
+ add(header,'h1','Compute');btn(header,'Refresh',draw);
+ const board=add(panel,'section','','silicon'),copy=add(board,'div');
+ add(copy,'small','CE-NET   /   COMPUTE EXCHANGE');
+ const title=add(copy,'h2','Reading this device…');
+ const meta=add(copy,'p','','fine');
+ const stack=add(board,'div','','siliconArt');stack.ariaHidden='true';
+ for(let i=0;i<4;i++)add(stack,'i');
+ const policy=add(panel,'p','Connecting to the local exchange…','fine');
+ const area=add(panel,'section','','ratePlan');
+ api('stats',{}).then(v=>{
+ title.textContent=v.name;
+ meta.textContent=v.cpus+' CPU cores   ·   '+(v.mem_avail_mb/1024).toFixed(1)+' GiB free   ·   '+v.os
+ }).catch(()=>title.textContent=devices.local||'Device readings unavailable');
+ try{
+ const v=await api('compute',{});if(!panel.isConnected)return;
+ const options=[['llm_infer','Inference','1,000 tokens','Agents'],['build_task','Build','CPU minute','Sources'],['rpc_slice','Shared memory','GB-hour','Cells']];
+ let draft;try{draft=JSON.parse(localStorage.getItem('compute-plan')||'{}')}catch{draft={}}
+ let choice=options.find(x=>x[0]===draft.kind)||options[0];
+ policy.textContent='Policy on this device · '+({manual_approve_all:'Owner review for every request',org_auto_external_manual:'Owner review for external requests',auto_below_cap:'Automatic approval below the configured limit'})[v.mode]||'Approval policy unavailable';
+ const menu=add(area,'div','','rates');add(menu,'h2','Choose a workload');
+ const editor=add(area,'div','','bill');add(editor,'small','COST ESTIMATE');
+ const price=add(editor,'h2'),formula=add(editor,'p','','fine');
+ const qty=add(editor,'label','Quantity'),amount=add(qty,'input');amount.type='number';amount.min='0.01';amount.max='1000000';amount.step='0.01';amount.value=draft.units||10;
+ let save=btn(editor,'Save draft',()=>{localStorage.setItem('compute-plan',JSON.stringify({kind:choice[0],units:amount.value}));save.textContent='Saved on this device'},'primary');
+ add(editor,'p','Estimates use the device’s configured rates. Saving a draft creates no order or payment.','fine');
+ function total(){
+ const n=amount.valueAsNumber,r=v.rates[choice[0]];save.disabled=!Number.isFinite(n)||!amount.validity.valid;
+ price.textContent=save.disabled?'—':v.currency+' '+(Math.round(n*r*100)/100).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+ formula.textContent=save.disabled?'Enter 0.01 to 1,000,000 units.':n+' × '+v.currency+' '+r+' per '+choice[2];
+ save.textContent='Save draft'
+ }
+ amount.oninput=total;
+ for(const opt of options){
+ let button=btn(menu,'',()=>{choice=opt;for(const b of menu.querySelectorAll('button'))b.setAttribute('aria-pressed',String(button===b));total()},'rate');
+ button.setAttribute('aria-pressed',String(choice===opt));glyph(button,opt[3],23);
+ let label=add(button,'div');add(label,'strong',opt[1]);add(label,'p','per '+opt[2],'fine');
+ add(button,'strong',v.currency+' '+v.rates[opt[0]].toFixed(2))
+ }
+ total()
+ }catch(e){policy.textContent=e.message;btn(area,'Retry',draw)}
+ add(panel,'h2','Install on a device');
+ add(panel,'p','Choose an app, then choose Install on device. Access depends on the grant provided by the destination owner.','fine');
+ btn(panel,'Browse applications',()=>location.hash='Apps','link')
+}
+const meshBox=add(document.body,'dialog','','helpPanel meshBox');
+meshBox.ariaLabel='Install on device';
+const meshActivity=btn($('aside'),'Remote installs',()=>{if(meshBox.open)meshBox.close();else showMesh()},'meshActivity');
+let meshTask,meshTimer;
+try{meshTask=JSON.parse(localStorage.getItem('meshTask'))}catch{}
+meshActivity.hidden=!meshTask;
+function showMesh(){
+ if(helper.open)helper.close();
+ if(task.open)task.close();
+ if(!meshBox.open)meshBox.show()
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&meshBox.open)meshBox.close()});
+function meshHeader(a){
+ meshBox.replaceChildren();
+ let row=add(meshBox,'div','','row');add(row,'h2','Install on device');
+ let x=btn(row,'×',()=>meshBox.close(),'hide');x.ariaLabel='Close deployment';
+ const app=add(meshBox,'div','','meshApp');icon(app,a);
+ let name=add(app,'div');add(name,'strong',a.name);add(name,'p',a.key,'fine')
+}
+function rememberMesh(){
+ meshActivity.hidden=!meshTask;
+ if(meshTask)localStorage.setItem('meshTask',JSON.stringify(meshTask));else localStorage.removeItem('meshTask')
+}
+function deploy(a){
+ showMesh();
+ if(meshTask)return;
+ meshHeader(a);
+ let form=add(meshBox,'form'),label=add(form,'label','Destination');
+ let target=add(label,'select');target.ariaLabel='Destination';
+ for(let d of devices.targets||[])add(target,'option',d.name+' · '+d.id.slice(0,10)).value=d.id;
+ add(target,'option','Enter CE-Net device ID').value='';
+ let node=add(form,'input');node.placeholder='64-character CE-Net ID';node.ariaLabel='CE-Net ID';node.maxLength=64;
+ let info=add(form,'p','','fine');
+ const policy=add(form,'div','','grant');
+ add(policy,'strong','Device owner approval required');
+ add(policy,'p','The grant covers this app only. Opening it requires a separate grant.','fine');
+ add(policy,'code','market:deploy:'+a.id);
+ const submit=add(form,'button','Check access','primary');
+ let plan=null;
+ function clear(){plan=null;node.hidden=!!target.value;info.textContent='';submit.textContent='Check access'}
+ node.oninput=target.onchange=clear;clear();
+ form.onsubmit=async e=>{
+ e.preventDefault();if(submit.disabled)return;
+ const dest=target.value||node.value.trim().toLowerCase();
+ if(!/^[0-9a-f]{64}$/.test(dest)){info.textContent='Enter the full CE-Net device ID.';return}
+ const sending=plan===dest;
+ target.disabled=node.disabled=submit.disabled=true;info.textContent=sending?'Requesting install…':'Checking the destination and its grant…';
+ meshActivity.hidden=false;meshActivity.textContent='Checking device…';
+ const job={node:dest,id:a.id};
+ meshTask=job;
+ try{
+ const v=await api('deployment',{...job,action:sending?'install':'estimate'});
+ if(!sending){
+ plan=dest;info.textContent=(v.installed?'Already installed on this device.':(v.download||'Size unknown')+(v.runtime?' + '+v.runtime+' runtime':'')+' · '+(v.disk||'Unknown size')+' on disk')+' · '+v.reference;
+ submit.textContent=v.installed?'Installed':'Install on device';submit.hidden=!!v.installed;
+ }else{
+ job.ticket=v.ticket;rememberMesh();trackMesh(job,v);return
+ }
+ }catch(e){info.textContent=/no capability|not authorized/i.test(e.message)?'This account has no grant for this app on that device. Nothing was installed.':e.message;plan=null;submit.textContent='Check access'}
+ finally{if(!job.ticket){meshTask=null;meshActivity.hidden=true;target.disabled=node.disabled=submit.disabled=false;target.onchange=()=>{submit.hidden=false;clear()};node.oninput=target.onchange}}
+ }
+}
+function trackMesh(job,v){
+ clearTimeout(meshTimer);
+ const a=pick(job.id);if(!a)return;
+ meshHeader(a);add(meshBox,'p','Destination · '+job.node,'fine');
+ const status=add(meshBox,'p','Checking remote install…'),bar=add(meshBox,'progress');bar.max=100;
+ const buttons=add(meshBox,'div','','row');btn(buttons,'Hide',()=>meshBox.close());
+ const cancel=btn(buttons,'Cancel download',()=>update('cancel'),'danger');
+ const retry=btn(buttons,'Reconnect',()=>update('status'));retry.hidden=true;
+ function render(r){
+ bar.hidden=false;
+ const label=({running:'Installing',cancelling:'Cancelling…',cancelled:'Cancelled',error:'Install failed',done:'Installed'})[r.state]||'Waiting';
+ meshActivity.textContent=label+' · '+a.name;status.textContent=label+(r.percent!=null?' · '+r.percent+'%':'');
+ if(r.percent!=null)bar.value=r.percent;else bar.removeAttribute('value');
+ cancel.hidden=r.state!=='running';retry.hidden=true;
+ if(active(r)){meshTimer=setTimeout(()=>update('status'),2500);return}
+ bar.hidden=true;buttons.replaceChildren();
+ btn(buttons,'Dismiss',()=>{meshTask=null;rememberMesh();meshBox.close()});
+ if(r.state==='done')btn(buttons,'Open',e=>launch(a,'open',e.currentTarget,job.node),'primary');
+ if(r.state==='error')add(meshBox,'p','The owner can inspect the install log on the destination.','fine')
+ }
+ async function update(action){
+ clearTimeout(meshTimer);cancel.disabled=retry.disabled=true;
+ try{render(await api('deployment',{...job,action}))}
+ catch(e){status.textContent=e.message;retry.hidden=false;bar.hidden=true;meshActivity.textContent='Check remote install'}
+ finally{cancel.disabled=retry.disabled=false}
+ }
+ if(v)render(v);else update('status')
+}
+async function recipes(a){
+ let box=add(page,'section','','package'),top=add(box,'div','','row');add(top,'strong','Install options');
+ let note=add(box,'p','Looking for a package published for this project…','fine');
+ let retry=btn(top,'Check again',check);retry.hidden=true;
+ async function check(){
+ retry.hidden=true;
+ try{
+ let r=await api('recipe',{id:a.id});if(!box.isConnected)return;
+ let matches=r.ids.map(pick).filter(Boolean);
+ note.textContent=({source:'Same GitHub project · Installs the Flathub edition. Review the publisher before installing.',pi:'Pi suggestions · Similar names only. Check each project before choosing.',similar:'Similar names · Source identity has not been confirmed.',unavailable:'No matching desktop package. This source needs an isolated build recipe.'})[r.mode];
+ for(const app of matches){
+ const row=add(box,'div','','row');btn(row,app.name+' · '+app.key,()=>location.hash=route(app),'link');
+ if(r.mode==='source')actions(row,app);else btn(row,'Inspect',()=>location.hash=route(app))
+ }
+ }catch(e){note.textContent=e.message;retry.hidden=false}
+ }
+ return check()
+}
 function actions(parent,a){
  let hosts=where(a),local=hosts.includes(devices.local),buttons=add(parent,'div','','actions');
  const openable=hosts.length||['web','craft'].includes(a.kind);
  let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',n).value=n;chooser.value=local?devices.local:hosts[0]}
  if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
  if(!local&&a.kind==='flatpak')btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
+ if(a.kind==='flatpak')btn(buttons,'Install on device',()=>deploy(a));
  if(a.kind==='flatpak'&&devices.managed?.includes(a.id)){
    btn(buttons,'Update',()=>transaction(a,'update'));
    btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
@@ -241,19 +426,30 @@ async function social(p,a){
  let rating=add(mode,'select');rating.ariaLabel='Rating';for(let n of [0,5,4,3,2,1])add(rating,'option',n?'★'.repeat(n)+'   '+n:'Discussion').value=n;
  let body=add(form,'textarea');body.maxLength=200;body.required=true;body.rows=3;body.placeholder='Ask a question or share your experience…';
  let info=add(form,'p','Shared with the mesh. Names are self-reported. Keep private details out.','fine'),buttons=add(form,'div','','row'),submit=add(buttons,'button','Post','primary');
+ const draftKey='review-draft:'+a.id;
+ try{const d=JSON.parse(localStorage.getItem(draftKey));if(d){body.value=d.body;rating.value=d.rating}}catch{}
+ const saveDraft=()=>{if(!parent)localStorage.setItem(draftKey,JSON.stringify({body:body.value,rating:rating.value}))};
+ body.oninput=rating.onchange=saveDraft;
  let parent='';let cancel=btn(buttons,'Cancel reply',()=>reply(null));cancel.hidden=true;
- function reply(r){parent=r?.rec_id||'';rating.disabled=cancel.hidden=!!r;cancel.hidden=!r;rating.value=0;body.placeholder=r?'Reply to '+r.data.by:'Ask a question or share your experience…';body.focus()}
+ function reply(r){if(r&&!parent){saveDraft();body.value=''}parent=r?.rec_id||'';rating.disabled=cancel.hidden=!!r;cancel.hidden=!r;rating.value=0;if(!r){try{let saved=JSON.parse(localStorage.getItem(draftKey));body.value=saved?.body||'';rating.value=saved?.rating||0}catch{body.value=''}}body.placeholder=r?'Reply to '+r.data.by:'Ask a question or share your experience…';body.focus()}
  async function refresh(){
-   let rows=await api('reviews',{id:a.id});let ratings=rows.filter(x=>x.data.stars>=1&&x.data.stars<=5);
+   let rows=await api('reviews',{id:a.id});let ratings=rows.filter(x=>!x.data.parent&&Number.isInteger(x.data.stars)&&x.data.stars>=1&&x.data.stars<=5);
    title.textContent='Reviews & discussion';summary.textContent=ratings.length?(ratings.reduce((n,x)=>n+Number(x.data.stars),0)/ratings.length).toFixed(1)+' ★  ·  '+ratings.length+' ratings':'No ratings yet';
    thread.replaceChildren();
+   if(ratings.length){
+     let dist=add(thread,'div','','distribution');
+     for(let stars of [5,4,3,2,1]){
+       let n=ratings.filter(r=>r.data.stars===stars).length;
+       add(dist,'span',stars+' ★');let bar=add(dist,'progress');bar.max=ratings.length;bar.value=n;bar.ariaLabel=stars+' stars';add(dist,'span',n)
+     }
+   }
    for(let row of rows.filter(x=>!x.data.parent||!rows.some(y=>y.rec_id===x.data.parent))){
      let box=add(thread,'article','','post');add(box,'strong',row.data.by+(row.data.stars?'    '+'★'.repeat(Math.min(5,Math.max(0,+row.data.stars||0))):''));if(row.data.version)add(box,'small','  ·  '+row.data.version,'fine');add(box,'p',row.title);
      btn(box,'Reply',()=>reply(row),'link');
      for(let r of rows.filter(x=>x.data.parent===row.rec_id).reverse()){let item=add(box,'div','','reply');add(item,'strong',r.data.by);add(item,'p',r.title)}
    }
  }
- form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await api('post',{id:a.id,by:by.value,body:body.value,parent,version:a.version||'',stars:+rating.value});localStorage.setItem('review-by',by.value);body.value='';reply(null);await refresh();toast('Saved to the local board. Peer delivery is best effort.')}catch(e){info.textContent=e.message}finally{submit.disabled=false}};
+ form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await api('post',{id:a.id,by:by.value,body:body.value,parent,version:a.version||'',stars:+rating.value});localStorage.setItem('review-by',by.value);if(!parent)localStorage.removeItem(draftKey);body.value='';reply(null);await refresh();toast('Saved to the local board. Peer delivery is best effort.')}catch(e){info.textContent=e.message}finally{submit.disabled=false}};
  try{await refresh()}catch(e){summary.textContent=e.message}
 }
 function bytes(s){let m=/([\d.]+)\s*([kKMGT]?B)/.exec(s||'');return m?Number(m[1])*({B:1,kB:1e3,KB:1e3,MB:1e6,GB:1e9,TB:1e12}[m[2]]||0):0}
@@ -272,7 +468,7 @@ function packageInfo(a){
  }catch(e){name.textContent=e.message;speed.hidden=true}})();
  return p
 }
-const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper.open)helper.close();if(task.open)task.close();else task.show()},'activity');
+const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper.open)helper.close();if(meshBox.open)meshBox.close();if(task.open)task.close();else task.show()},'activity');
 activity.hidden=true;
 let current=null,view=null,checking=false,submitting=false,refreshTask;
 const active=j=>j&&['running','cancelling'].includes(j.state);
@@ -287,11 +483,21 @@ function makeTask(a,op){
  return {status,message,bar,details,log,row}
 }
 async function transaction(a,op){
+ if(meshBox.open)meshBox.close();
  if(helper.open)helper.close();
  if(submitting||active(current)){if(!task.open)task.show();return}
  if(current){localStorage.setItem('finished',current.ticket);current=null;activity.hidden=true}
  const ui=makeTask(a,op);view=ui;
  if(!task.open)task.show();
+ if(op==='install'){
+   submitting=true;ui.message.textContent='Starting install…';btn(ui.row,'Hide',()=>task.close());
+   try{
+     const j=await api('install',{id:a.id});view=null;renderTask(j)
+   }catch(e){
+     ui.message.textContent=e.message;ui.row.replaceChildren();btn(ui.row,'Dismiss',()=>task.close());btn(ui.row,'Try again',()=>transaction(a,op),'primary')
+   }finally{submitting=false;pollTask()}
+   return
+ }
  ui.message.textContent='Checking package…';
  btn(ui.row,'Dismiss',()=>task.close());
  try{
@@ -378,14 +584,14 @@ function versions(a){
  if(!release.active)btn(row,'Make default',()=>api('select',{id:a.id,version:release.version}).then(draw).catch(e=>toast(e.message)))
  }}).catch(e=>add(panel,'p',e.message,'fine'))
 }
-function guide(a){
+function guide(a,ready){
  let box=add(page,'div','','package'),top=add(box,'div','','row');add(top,'strong','App guide');
  const toggle=btn(top,'',()=>{localStorage.setItem('guides',enabled()?'off':'on');draw()});
  function enabled(){return localStorage.getItem('guides')!=='off'}
  toggle.textContent=enabled()?'Turn off':'Enable local AI';
  if(!enabled())return;
  let copy=add(box,'p','Checking saved guides…'),tags=add(box,'div','','row'),status=add(box,'small','','fine');
- const start=setTimeout(async()=>{if(!box.isConnected)return;
+ const start=setTimeout(async()=>{await ready;if(!box.isConnected)return;
  try{let v=await api('assist',{mode:'guide',id:a.id});copy.textContent=v.guide.summary+' '+v.guide.first_step;
  status.textContent='AI-generated   ·   '+v.source;for(let tag of v.guide.tags)add(tags,'span',tag,'pill');
  a.search+=' '+v.guide.tags.join(' ').toLowerCase()
@@ -402,9 +608,9 @@ function detail(a){
  let controls=add(lead,'div');controls.id='controls';actions(controls,a);
  if(a.kind==='flatpak')packageInfo(a);
  if(['emberwild','spacegame'].includes(a.key))versions(a);
- if(a.kind==='pkg')add(page,'p',(a.version||'Version unknown')+' · No isolated installer available for this package.','fine');
- if(['flatpak','pkg','repo','web','craft','game'].includes(a.kind))guide(a);
- if(a.kind==='repo')add(page,'p','Source listing from Debian · No installable CE package yet.','fine');
+ if(a.kind==='pkg')add(page,'p',(a.version||'Version unknown')+' · Distribution package','fine');
+ const ready=['repo','pkg'].includes(a.kind)?recipes(a):null;
+ if(['flatpak','pkg','repo','web','craft','game'].includes(a.kind))guide(a,ready);
  if(a.github?.length){
  const url='/readme/'+a.github[0].replace('/','__')+'.png', preview=add(page,'details');
  preview.hidden=true;add(preview,'summary','GitHub README preview');
@@ -412,7 +618,7 @@ function detail(a){
  }
  if(a.images.length){
    let shots=add(page,'div','','shots');
-   for(let url of a.images){let b=btn(shots,'',()=>{$('#full').src=url;$('#lightbox').showModal()});let i=add(b,'img');i.alt=a.name+' screenshot';i.loading='lazy';i.onerror=()=>{b.remove();if(!shots.children.length)shots.textContent='Screenshots unavailable offline.'};i.src=url}
+   for(let url of a.images){let b=btn(shots,'',()=>{$('#full').src=url;$('#lightbox').showModal()});let i=add(b,'img');b.className='loadingShot';i.onload=()=>b.className='';i.alt=a.name+' screenshot';i.loading='lazy';i.onerror=()=>{b.remove();if(!shots.children.length)shots.textContent='Screenshots unavailable offline.'};i.src=url}
  }
  let tags=add(page,'div','','row');for(let t of [a.license,...(a.tags||[])].filter(Boolean).slice(0,7))add(tags,'span',t,'pill');
  if(a.related&&pick(a.related))btn(tags,'View backend cell',()=>location.hash=route(pick(a.related)),'link');
@@ -465,6 +671,7 @@ function draw(){
  api('item',{id}).then(a=>{if(loading.isConnected){loading.remove();lookup.set(id,a);detail(a)}}).catch(e=>loading.textContent=e.message)
  }else detail(pick(id))
  }catch(e){add(page,'p',e.message)}return}
+ if(screen==='Compute')return compute();
  if(screen==='Packages')return directoryResults(q.value.trim());
  if(screen==='Agents')return agents();
  if(['Projects','Resources','Publish','Hosted'].includes(screen))return workspace(screen);
@@ -510,7 +717,7 @@ function draw(){
 async function inventory(){
  devices=await api('inventory');let missed=devices.unavailable||[];$('#machine').textContent=devices.local+' · '+apps.length.toLocaleString()+' entries'+(missed.length?' · Unavailable: '+missed.join(', '):'');
  if(screen.startsWith('item/')){let a=pick(decodeURIComponent(screen.slice(5)));if(a&&$('#controls')){$('#controls').replaceChildren();actions($('#controls'),a);let line=$('.lead .installed');if(where(a).length){if(!line)line=add($('.lead h1').parentNode,'div','','installed');line.textContent='Installed on '+where(a).join(', ')}else line?.remove()}}
- else draw()
+ else if(screen!=='Compute')draw()
 }
 $('#back').onclick=()=>{if(screen.startsWith('item/')){if(bookmark)history.back();else location.hash='Browse'}else if(q.value){q.value='';draw()}else if(history.length>1)history.back();else location.hash='Browse'};
 $('#close').onclick=()=>$('#lightbox').close();
@@ -529,4 +736,4 @@ window.onhashchange=()=>{
  scrollTo(0,saved?.y||0)
 };
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();q.focus();q.select()}};
-(async()=>{try{apps=await api('catalog');for(let a of apps){a.category=classify(a);(topics[a.category]??=[]).push(a);lookup.set(a.id,a);a.search=[a.name,a.id,a.summary,a.category,...(a.tags||[]),...(Array.isArray(a.ops)?a.ops:[]),...(a.github||[])].join(' ').toLowerCase()}draw();pollTask();await inventory()}catch(e){toast(e.message)}})();
+(async()=>{try{apps=await api('catalog');for(let a of apps){a.category=classify(a);(topics[a.category]??=[]).push(a);lookup.set(a.id,a);a.search=[a.name,a.id,a.summary,a.category,...(a.tags||[]),...(Array.isArray(a.ops)?a.ops:[]),...(a.github||[])].join(' ').toLowerCase()}draw();pollTask();if(meshTask?.ticket&&pick(meshTask.id))trackMesh(meshTask);await inventory()}catch(e){toast(e.message)}})();

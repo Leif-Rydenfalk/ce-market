@@ -24,6 +24,9 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
     if !node.is_empty() && node != local_name() {
         return Err("Package changes are local only".into());
     }
+    start_for(a, op, "")
+}
+pub fn start_for(a: &Value, op: &str, owner: &str) -> Result<Value, String> {
     if a["kind"] != "flatpak"
         || !valid(text(a, "key"))
         || !matches!(op, "install" | "update" | "uninstall")
@@ -35,7 +38,7 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
         .unwrap_or_default()
         .as_nanos()
         .to_string();
-    let initial = json!({"ticket":ticket,"id":a["id"],"op":op,"name":a["name"],"state":"running"});
+    let initial = json!({"owner":owner,"ticket":ticket,"id":a["id"],"op":op,"name":a["name"],"state":"running"});
     {
         let mut guard = JOB.lock().unwrap();
         if guard
@@ -54,7 +57,11 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
         } else {
             perform(&package, &verb)
         };
-        let failure=result.as_ref().err().filter(|e|e.as_str()!="Cancelled").cloned();
+        let failure = result
+            .as_ref()
+            .err()
+            .filter(|e| e.as_str() != "Cancelled")
+            .cloned();
         if let Some(v) = JOB.lock().unwrap().as_mut() {
             match result {
                 Ok(msg) => {
@@ -71,11 +78,16 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
                 }
             }
         }
-        if let Some(error)=failure{
-            let data=json!({"event":verb,"error":error});
-            if let Ok(advice)=diagnosis::explain(&data){
-                if let Some(task)=JOB.lock().unwrap().as_mut().filter(|j|j["ticket"]==ticket){
-                    task["advice"]=advice;
+        if let Some(error) = failure {
+            let data = json!({"event":verb,"error":error});
+            if let Ok(advice) = diagnosis::explain(&data) {
+                if let Some(task) = JOB
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .filter(|j| j["ticket"] == ticket)
+                {
+                    task["advice"] = advice;
                 }
             }
         }
@@ -144,19 +156,74 @@ pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
     let installed = run("flatpak", &["info", "--user", "--show-origin", &reference]).as_deref()
         == Ok("flathub");
     let remote_info = |package: &str| {
-        let info = |scope: &str| run("timeout", &["7s", "flatpak", "remote-info", scope, "flathub", package]);
+        let info = |scope: &str| {
+            run(
+                "timeout",
+                &["7s", "flatpak", "remote-info", scope, "flathub", package],
+            )
+        };
         info("--user").or_else(|_| info("--system"))
     };
-    let meta = remote_info(&reference).map_err(|_| "Download size unavailable. Check the Flathub connection and retry.")?;
+    let meta = remote_info(&reference)
+        .map_err(|_| "Download size unavailable. Check the Flathub connection and retry.")?;
     let runtime = size(&meta, "Runtime:");
     let extra = if !runtime.is_empty() && run("flatpak", &["info", "--user", &runtime]).is_err() {
-        remote_info(&runtime).map(|r| size(&r, "Download:")).unwrap_or_default()
+        remote_info(&runtime)
+            .map(|r| size(&r, "Download:"))
+            .unwrap_or_default()
     } else {
         String::new()
     };
     Ok(
         json!({"download":size(&meta,"Download:"),"disk":size(&meta,"Installed:"),"runtime":extra,"installed":installed,"right":format!("app.control:open:{}",control_name(text(a,"id"))),"reference":reference}),
     )
+}
+fn trusted_config(config: &str) -> bool {
+    let mut selected = false;
+    let mut matched = false;
+    let mut values = BTreeMap::new();
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            selected = line == r#"[remote "flathub"]"#;
+            if selected && matched {
+                return false;
+            }
+            matched |= selected;
+        } else if selected {
+            if let Some((key, val)) = line.split_once('=') {
+                if values.insert(key.trim(), val.trim()).is_some() {
+                    return false;
+                }
+            }
+        }
+    }
+    matches!(
+        values.get("url"),
+        Some(&"https://dl.flathub.org/repo/") | Some(&"https://dl.flathub.org/repo")
+    ) && values.get("gpg-verify") == Some(&"true")
+        && values.get("gpg-verify-summary") == Some(&"true")
+}
+pub fn check_source() -> Result<(), String> {
+    let base = env::var_os("FLATPAK_USER_DIR")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("XDG_DATA_HOME").map(|v| PathBuf::from(v).join("flatpak")))
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/share/flatpak")
+        });
+    if !trusted_config(&fs::read_to_string(base.join("repo/config")).unwrap_or_default()) {
+        return Err("Installation blocked. Expected the Flathub user source with package and summary signature verification enabled.".into());
+    }
+    Ok(())
+}
+#[test]
+fn strict_source() {
+    let good="[remote \"flathub\"]\nurl=https://dl.flathub.org/repo/\ngpg-verify=true\ngpg-verify-summary=true";
+    assert!(trusted_config(good));
+    assert!(!trusted_config(&good.replace("true", "false")));
+    assert!(!trusted_config(
+        &good.replace("dl.flathub.org", "elsewhere.invalid")
+    ));
+    assert!(!trusted_config(&format!("{good}\ngpg-verify=false")));
 }
 pub fn perform(a: &Value, verb: &str) -> Result<String, String> {
     let _guard = TRANSACTION
@@ -170,6 +237,9 @@ pub fn perform(a: &Value, verb: &str) -> Result<String, String> {
         return Err("Run Market as a desktop user".into());
     }
     let reference = reference(key);
+    if verb != "uninstall" {
+        check_source()?
+    }
     let mut args = vec![verb, "--user", "--assumeyes"];
     if verb == "install" {
         args.push("flathub")
@@ -253,6 +323,7 @@ pub fn contain(a: &Value) -> Result<String, String> {
     {
         return Err("Missing user installation".into());
     }
+    check_source()?;
     let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No desktop runtime")?);
     let socket = format!("market-{}", std::process::id());
     let mut display = Command::new("weston")

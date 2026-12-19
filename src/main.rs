@@ -4,7 +4,10 @@ mod directory;
 mod diagnosis;
 mod games;
 mod handling;
+mod health;
 mod preview;
+mod remote;
+mod recipes;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -232,7 +235,8 @@ fn inventory(apps: &Apps) -> Value {
             _ => None,
         })
         .collect::<Vec<_>>();
-    json!({"local":host,"installed":found,"managed":managed,"unavailable":missed,"door":local["cells"].is_array()})
+    let targets=nodes.as_array().into_iter().flatten().filter(|n|n["local"]==false&&remote::node(text(n,"id"))).map(|n|json!({"id":n["id"],"name":n["name"]})).collect::<Vec<_>>();
+    json!({"targets":targets,"local":host,"installed":found,"managed":managed,"unavailable":missed,"door":local["cells"].is_array()})
 }
 fn github(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
@@ -332,7 +336,10 @@ fn act(apps: &Apps, op: &str, target: &str, node: &str) -> Result<String, String
     }
     if matches!(op, "install" | "uninstall" | "update") && !node.is_empty() && node != local_name()
     {
-        return Err("Changes are local only. No action taken.".into());
+        if op=="install" && kind=="flatpak" {
+            return remote::send(&json!({"action":"install","node":node,"id":a["id"]})).map(|v|v.to_string());
+        }
+        return Err("This action requires a separate destination capability.".into());
     }
     if matches!(op, "uninstall" | "update") {
         return handling::perform(a, op);
@@ -348,6 +355,10 @@ fn act(apps: &Apps, op: &str, target: &str, node: &str) -> Result<String, String
     }
     if kind == "repo" {
         return Err("Source listing only. No published adapter.".into());
+    }
+    if kind=="flatpak" && op=="open" && remote::node(node) {
+        // app-control verifies the separate launch grant at the destination.
+        return run("app-control", &["open", &control_name(text(a,"id")), "--on", node]);
     }
     let auto = node.is_empty()
         && target.starts_with("ce://app/")
@@ -599,6 +610,10 @@ fn route(
     let data: Value = serde_json::from_reader(req.as_reader()).map_err(|_| "Invalid input")?;
     let id = text(&data, "id");
     let result = match url.as_str() {
+        "/recipe" => recipes::plan(apps,id)?,
+        "/compute" => remote::compute()?,
+        "/deployment" => remote::send(&data)?,
+        "/receive" => remote::receive(apps,&data)?,
         "/lookup" => {
             let q = text(&data, "query");
             let start = data["offset"].as_u64().unwrap_or_default() as usize;
@@ -642,6 +657,7 @@ fn route(
             }
             v
         }
+        "/incidents" => health::report(),
         "/stats" => {
             let v = ce(&["cell", "call", "machine.stats", "Read", "null", "--json"]);
             if !v["cpus"].is_number() {
@@ -731,6 +747,7 @@ fn serve(apps: Apps) {
     games::start();
     use tiny_http::{Header, Response, Server};
     let server = Server::http(ADDR).expect("start CE store");
+    health::start();
     let body = serde_json::to_vec(&apps.values().collect::<Vec<_>>()).unwrap();
     thread::scope(|s| {
         for _ in 0..6 {
