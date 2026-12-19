@@ -112,6 +112,24 @@ fn open(node: &str, app: &Value) -> Result<Value, String> {
     }
     Ok(json!({"result":"Launch requested"}))
 }
+pub fn board(data: &Value) -> Result<Value, String> {
+    let mut payload = data.clone();
+    let node = data["node"].as_str().ok_or("Choose a device")?;
+    payload.as_object_mut().ok_or("Invalid board")?.remove("node");
+    let target = if !node.is_empty() && run("ce-iam", &["whoami"])? == node {
+        ""
+    } else {
+        node
+    };
+    let result = call("board", target, payload)?;
+    if result["space"] != data["space"] || !remote::node(text(&result, "node"))
+        || (!node.is_empty() && result["node"] != node)
+    {
+        return Err("Board identity mismatch".into());
+    }
+    Ok(result)
+}
+
 pub fn library(data: &Value) -> Result<Value, String> {
     let node = text(data, "node");
     let space = text(data, "space");

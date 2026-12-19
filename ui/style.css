@@ -194,3 +194,15 @@ aside nav{min-height:0;overflow-y:auto;scrollbar-width:thin}
 .libForm input{width:100%;min-width:0;padding:12px;font-weight:400}
 .libForm p{line-height:1.55}
 @media(max-width:650px){.libPanel,.libLine{flex-wrap:wrap;gap:10px}.libPanel>div:nth-child(2){flex:1}.libPanel button{width:100%}.libLine .meta{flex-basis:calc(100% - 60px)}.libLine button{flex:1}.libTitle button{font-size:12px}}
+.boardView{max-width:920px;margin:auto;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.boardView h2{margin:0 0 6px;font-size:25px;overflow-wrap:anywhere}
+.boardRow,.taskRows label{display:flex;align-items:center;gap:12px}
+.boardRow :is(input,textarea){min-width:0;flex:1;padding:13px;border:1px solid #d8dfda;background:white;border-radius:12px;resize:vertical}
+.boardSummary{background:#edf5f0;color:#164832;padding:23px;border-radius:18px;display:grid;align-items:center;grid-template-columns:1fr auto;gap:16px}
+.boardSummary p,.taskRows small{font-size:12px;color:#50685b}
+.boardSummary progress{grid-column:1/-1;width:100%;height:8px;accent-color:#126349}
+.taskRows label{border-top:1px solid var(--line);padding:17px 4px;cursor:pointer}
+.taskRows span{flex:1;overflow-wrap:anywhere;min-width:0}
+.taskRows input{accent-color:#165638;width:19px;height:19px;cursor:pointer}
+.taskRows input:checked+span{color:#67716b;text-decoration:line-through}
+@media(max-width:600px){.boardSummary{grid-template-columns:1fr;padding:16px;gap:10px}.boardRow:has(textarea){align-items:stretch;flex-direction:column}.boardView{gap:14px}.taskRows small{max-width:78px;overflow:hidden;text-overflow:ellipsis}}

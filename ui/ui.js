@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),page=$('#page'),q=$('#q');
 let apps=[],lookup=new Map(),devices={local:'',installed:{}},screen='Browse',notice;
-const svg={Library:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",Compute:'M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3',Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
+const svg={Boards:'M4 5h16v16H4zM8 12l3 3 5-6',Library:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",Compute:'M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3',Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
 function add(p,t,s='',c=''){let e=document.createElement(t);e.textContent=s;e.className=c;p.append(e);return e}
 function btn(p,s,fn,c=''){let b=add(p,'button',s,c);b.type='button';b.onclick=fn;return b}
 function glyph(p,key,w=18){let g=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS(g.namespaceURI,'path');d.setAttribute('d',svg[key]||svg.Apps);g.setAttribute('viewBox','0 0 24 24');for(let k of ['width','height'])g.setAttribute(k,w);g.append(d);p.append(g)}
@@ -92,9 +92,9 @@ function nav(){
    let b=btn(p,'',()=>{q.value='';location.hash=name;draw()},screen===name?'active':'');
    glyph(b,name);add(b,'span',({Library:'Private apps',Apps:'Applications',Cells:'Backend cells',Agents:'Agent tools',Sources:'Source projects'})[name]||name)
  }
- add(p,'h3','Workspace');for(let n of ['Projects','Hosted','Resources','Publish']){
+ add(p,'h3','Workspace');for(let n of ['Boards','Projects','Hosted','Resources','Publish']){
  let b=btn(p,'',()=>{q.value='';location.hash=n},screen===n?'active':'');
- glyph(b,n);add(b,'span',n==='Hosted'?'Hosted sites':n)}
+ glyph(b,n);add(b,'span',n==='Boards'?'Shared tasks':n==='Hosted'?'Hosted sites':n)}
 }
 function icon(parent,a){
  const fallback=()=>glyph(add(parent,'div','','icon glyph '+a.kind),a.kind==='cell'?'Cells':a.kind==='web'?'CadCraft':a.kind==='site'?'Hosted':'Apps',27);
@@ -360,6 +360,8 @@ function workspace(name){
 }
 function agents(){
  add(page,'h1','Agent tools');section('Search and inspect');add(page,'p','People and agents use the same catalog and device list. Paste a GitHub repository URL in search to find a matching package.');
+ section('Shared tasks');add(page,'p','Use market:board:team:read for the team board. Replace team with your board name. Adding tasks requires add. Completing or reopening a task requires check and its current version.');
+ add(page,'pre','app-control market board --on DEVICE_ID --arg space=team --arg op=read');
  add(page,'pre','ce-store search "vector drawing"\nce-store search https://github.com/tchx84/Flatseal\nce-store list\nce-store inventory\nce-store show cell:machine.stats');
  section('Install and open');add(page,'p','Install shows a plan until you pass --yes. Flatpak manages desktop packages. The CE installer enforces the device’s build and capability policies. A GitHub link selects a published package. It never runs repository scripts.');
  add(page,'pre','ce-store install flatpak:org.inkscape.Inkscape\nce-store install flatpak:org.inkscape.Inkscape --yes\nce-store open ce://app/system/files\nce-store open ce://app/flatpak/com.github.tchx84.Flatseal --on DEVICE');
@@ -939,6 +941,92 @@ function directoryResults(query){
  }
  append()
 }
+function sharedBoard(){
+ const container=add(page,'div','','boardView'),head=add(container,'div','','libTitle');
+ add(head,'h1','Shared tasks');
+ const copy=btn(head,'Copy board link',async()=>{
+   try{await navigator.clipboard.writeText(address);toast('Link copied. Anyone joining needs a board grant.')}
+   catch{window.prompt('Copy board link',address)}
+ });
+ const bar=add(container,'form','','boardRow'),picker=add(bar,'input');
+ picker.placeholder='Board name or ce://board/…';picker.ariaLabel='Board name or link';picker.maxLength=120;
+ const open=add(bar,'button','Open board');open.type='submit';
+ const summary=add(container,'div','','boardSummary'),info=add(summary,'div');
+ const title=add(info,'h2'),host=add(info,'p'),count=add(summary,'strong'),progress=add(summary,'progress');
+ progress.ariaLabel='Completed tasks';
+ const entry=add(container,'div','','boardRow'),input=add(entry,'textarea');
+ input.ariaLabel='New tasks';input.placeholder='Add a task or paste a list from Studio, one per line';input.rows=2;
+ const submit=btn(entry,'Add tasks',send,'primary');
+ const tools=add(container,'div','','libTitle'),status=add(tools,'span','','fine');
+ status.role='status';
+ const refresh=btn(tools,'Refresh',()=>sync());
+ const list=add(container,'div','','taskRows');
+ add(container,'p','Read, add and complete each require a separate ce-net grant. A board link only identifies the device and board.','fine');
+ let src,address,selected,busy=false,previous='',pending,timeout,attempts=0;
+ function choose(value){
+   const m=value.match(/^(?:ce:\/\/board\/([a-f0-9]{64})\/)?([a-z0-9][a-z0-9-]{0,39})$/);
+   if(!m){toast('Use a lowercase board name, numbers and hyphens, or paste a board link.');return false}
+   src={node:m[1]||'',space:m[2]};selected=picker.value=value;title.textContent=m[2];
+   address='';copy.disabled=true;previous='';pending=null;attempts=0;
+   list.replaceChildren();host.textContent=m[1]?'Checking device…':'This device';count.textContent='';progress.hidden=true;
+   sync();return true
+ }
+ bar.onsubmit=e=>{e.preventDefault();if(busy||input.value.trim()&&!confirm('Switch boards and discard the tasks you haven’t added?'))return;
+   if(choose(picker.value.trim()))input.value=''
+ };
+ function send(){
+   const items=input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+   if(!items.length||items.length>12||items.some(s=>new TextEncoder().encode(s).length>240))return toast('Add 1–12 tasks of up to 240 bytes each.');
+   if(new TextEncoder().encode(JSON.stringify(items)).length>3800)return toast('Split this list into smaller batches.');
+   if(!pending||JSON.stringify(items)!==JSON.stringify(pending.items))pending={op:'add',items,request:crypto.randomUUID().replaceAll('-','')};
+   sync(pending)
+ }
+ input.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')send()};
+ function paint(tasks,node){
+   const state=JSON.stringify(tasks);if(previous===state)return;previous=state;
+   const done=tasks.filter(t=>t.done).length;
+   count.textContent=done+' of '+tasks.length+' complete';progress.hidden=false;progress.max=tasks.length||1;progress.value=done;
+   list.replaceChildren();
+   if(!tasks.length)add(list,'p','No tasks yet. Add the first one above.','fine');
+   for(const task of tasks){
+     const row=add(list,'label'),check=add(row,'input');check.type='checkbox';check.checked=task.done;
+     add(row,'span',task.text);const by=add(row,'small',task.changed===node?'Board device':task.changed.slice(0,10)+'…');by.title=task.changed;
+     check.onchange=()=>{const done=check.checked;check.checked=task.done;sync({op:'check',key:task.key,version:task.version,done})}
+   }
+ }
+ async function sync(write){
+   if(busy||!container.isConnected)return;
+   if(write&&picker.value.trim()!==selected)return toast('Open the new board or restore the current board name before editing.');
+   clearTimeout(timeout);busy=open.disabled=submit.disabled=refresh.disabled=true;
+   input.readOnly=!!write;list.inert=true;
+   try{
+     let warning='';
+     if(write){
+       status.textContent='Saving…';
+       try{await api('board',{...src,...write});if(write.op==='add'){input.value='';pending=null}}
+       catch(e){warning=e.message;toast(warning)}
+     }
+     const result=await api('board',{...src,op:'read'});
+     if(!container.isConnected)return;
+     if(!Array.isArray(result.tasks))throw Error('Board unavailable');
+     address='ce://board/'+result.node+'/'+src.space;copy.disabled=false;
+     host.textContent=(!src.node?'This device · ':'Device · ')+result.node.slice(0,12)+'…';host.title=result.node;
+     paint(result.tasks,result.node);attempts=0;
+     status.textContent=warning||'Updated '+new Date().toLocaleTimeString();
+     try{localStorage.setItem('ce.lastBoard',src.node?address:src.space)}catch{}
+   }catch(e){attempts++;status.textContent='Could not refresh · '+e.message;list.inert=true}
+   finally{
+     busy=open.disabled=refresh.disabled=input.readOnly=false;list.inert=submit.disabled=!!attempts;input.disabled=!!attempts;
+     if(container.isConnected&&attempts<3)timeout=setTimeout(function poll(){
+       if(!container.isConnected)return;
+       if(document.hidden){timeout=setTimeout(poll,5000);return}
+       sync()
+     },attempts?30000:8000)
+   }
+ }
+ let last;try{last=localStorage.getItem('ce.lastBoard')}catch{}
+ if(!choose(last||'team'))choose('team')
+}
 function draw(){
  packageObserver?.disconnect();observer?.disconnect();
  page.replaceChildren();
@@ -950,6 +1038,7 @@ function draw(){
  api('item',{id}).then(a=>{if(loading.isConnected){loading.remove();lookup.set(id,a);detail(a)}}).catch(e=>loading.textContent=e.message)
  }else detail(pick(id))
  }catch(e){add(page,'p',e.message)}return}
+ if(screen==='Boards')return sharedBoard();
  if(screen==='Library')return privateApps();
  if(screen==='Compute')return compute();
  if(screen==='Packages')return directoryResults(q.value.trim());
@@ -997,7 +1086,7 @@ function draw(){
 async function inventory(){
  devices=await api('inventory');let missed=devices.unavailable||[];$('#machine').textContent=devices.local+' · '+apps.length.toLocaleString()+' entries'+(missed.length?' · Unavailable: '+missed.join(', '):'');
  if(screen.startsWith('item/')){let a=pick(decodeURIComponent(screen.slice(5)));if(a&&$('#controls')){$('#controls').replaceChildren();actions($('#controls'),a);let line=$('.lead .installed');if(where(a).length){if(!line)line=add($('.lead h1').parentNode,'div','','installed');line.textContent='Installed on '+where(a).join(', ')}else line?.remove()}}
- else if(screen!=='Compute'&&!(screen==='Library'&&$('.libForm')))draw()
+ else if(screen!=='Boards'&&screen!=='Compute'&&!(screen==='Library'&&$('.libForm')))draw()
 }
 $('#back').onclick=()=>{if(screen.startsWith('item/')){if(bookmark)history.back();else location.hash='Browse'}else if(q.value){q.value='';draw()}else if(history.length>1)history.back();else location.hash='Browse'};
 $('#close').onclick=()=>$('#lightbox').close();

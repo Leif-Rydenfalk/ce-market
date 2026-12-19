@@ -621,6 +621,10 @@ fn route(
     let data: Value = serde_json::from_reader(req.as_reader()).map_err(|_| "Invalid input")?;
     let id = text(&data, "id");
     let result = match url.as_str() {
+        "/board" => {
+            agent::owner(req)?;
+            library::board(&data)?
+        },
         "/library" => library::library(&data)?,
         "/recipe" => recipes::plan(apps,id)?,
         "/compute" => remote::compute()?,
