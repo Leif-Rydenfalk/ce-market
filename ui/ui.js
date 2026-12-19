@@ -495,11 +495,47 @@ const verbs={build:'Test build',edit:'Prepare source',install:'Install',update:'
 function makeTask(a,op){
  task.replaceChildren();let head=add(task,'div','','taskHead');icon(head,a);
  let col=add(head,'div');add(col,'strong',a.name);let status=add(col,'p',verbs[op]+' on this device','fine');
+ let clock,steps,unit;
+ if(op==='build'){
+   clock=add(head,'time','','buildTime');clock.title='Elapsed time';
+   steps=add(task,'ol','','buildSteps');steps.ariaLabel='Build stages';
+   for(const stage of ['Source','Dependencies','Compile'])add(steps,'li',stage)
+ }
  let hide=btn(head,'×',()=>task.close(),'hide');hide.ariaLabel='Close';
  let message=add(task,'p','','message'),bar=add(task,'progress');bar.max=100;bar.hidden=true;
+ if(steps){unit=add(task,'code','','buildUnit');unit.hidden=true}
  let details=add(task,'details');add(details,'summary','Command & details');let log=add(details,'pre');
  let row=add(task,'div','','taskActions');
- return {status,message,bar,details,log,row}
+ return {status,message,bar,details,log,row,clock,steps,unit}
+}
+function buildProgress(ui,j,lines=[]){
+ const running=j.state==='running';
+ if(!ui.steps)return;
+ ui.bar.hidden=true;
+ const start=Number(j.ticket.slice(0,-6)),seconds=Math.floor((Date.now()-start)/1000);
+ ui.clock.hidden=!running||!Number.isFinite(seconds)||seconds<0;
+ if(!ui.clock.hidden)ui.clock.textContent=Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s';
+ let phase=ui.phase||0;
+ for(const entry of lines){
+   if(/Checking Cargo.lock|cargo fetch --locked|Updating crates.io|Updating git repository|^ +Downloaded /.test(entry))phase=Math.max(phase,1);
+   if(/cargo build --frozen|^ +Compiling /.test(entry))phase=2;
+   const match=entry.match(/^ +(?:Compiling|Downloaded) ([\w.+-]+ v[\w.+-]+)/);
+   if(match)ui.latest=match[1]
+ }
+ ui.phase=phase;
+ ui.steps.hidden=!running&&j.state!=='done';
+ [...ui.steps.children].forEach((step,i)=>{
+   step.className=i<phase||j.state==='done'?'passed':phase===i?'now':'';
+   if(running&&i===phase)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current')
+ });
+ ui.unit.hidden=true;
+ if(running){
+   ui.message.textContent=['Preparing the checkout…','Preparing locked dependencies…','Compiling offline'][phase];
+   if(ui.latest){ui.unit.textContent=ui.latest;ui.unit.hidden=false}
+ }else if(j.state==='error'){
+   const cause=lines.find(line=>/^error(?:\[\w+\])?:/.test(line));
+   if(cause){ui.unit.textContent=cause.slice(0,220);ui.unit.hidden=false}
+ }
 }
 async function transaction(a,op){
  if(meshBox.open)meshBox.close();
@@ -575,8 +611,10 @@ function renderTask(j){
  if(j.state!=='done'&&pick(j.id))btn(row,'Try again',()=>transaction(pick(j.id),j.op),'primary');
  if(j.state==='done'&&j.op==='install'&&pick(j.id))btn(row,'Open',e=>launch(pick(j.id),'open',e.currentTarget),'primary');
  }
+ if(j.op==='build'&&['error','done'].includes(j.state)&&editable(pick(j.id)||{}))btn(row,'Edit in VS Code',()=>transaction(pick(j.id),'edit'));
  if(!view.details.querySelector('button'))btn(view.details,'Open terminal',()=>api('terminal',{id:j.id}).catch(e=>toast(e.message)));
  }
+ if(j.op==='build')buildProgress(view,j)
 }
 async function pollTask(){
  if(checking)return;
@@ -600,15 +638,9 @@ async function pollTask(){
  let progress=await api('progress',{id:j.id});
  if(ui!==view||!progress.lines.length)return;
  ui.log.textContent=progress.lines.join('\n');if(ui.details.open)ui.log.scrollTop=ui.log.scrollHeight;
+ if(j.op==='build'){if(current.state===j.state)buildProgress(ui,j,progress.lines);return}
  if(j.state==='running'&&current.state==='running'){
  const line=progress.lines.at(-1),step=line.match(/(\d+)\/(\d+)/),speed=line.match(/([\d.]+)\s*([kKMGT]?B\/s)/),eta=line.match(/\d+:\d+\s*$/);
- if(j.op==='build'){
-   for(const entry of progress.lines){
-     if(/cargo fetch --locked|Updating crates.io|Updating git repository|^ +Downloaded /.test(entry))ui.phase='Fetching locked dependencies…';
-     if(/cargo build --frozen|^ +Compiling /.test(entry))ui.phase='Compiling offline · Temporary output';
-   }
-   ui.message.textContent=ui.phase||'Preparing your workspace…';return
- }
  if(progress.percent!=null){ui.bar.value=progress.percent;ui.message.textContent=[step?'Step '+step[1]+' of '+step[2]:'Downloading',progress.percent+'%',speed?speed[1]+' '+speed[2]:'',eta?eta[0]+' left in step':''].filter(Boolean).join('  ·  ')}
  }
 

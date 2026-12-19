@@ -161,3 +161,13 @@ aside nav{min-height:0;overflow-y:auto;scrollbar-width:thin}
 #controls .actions{max-width:510px}
 .package form button{white-space:nowrap}
 @media(max-width:650px){.package form{flex-direction:column}.package form input{width:100%}}
+
+.buildTime{font:12px ui-monospace,monospace;color:#465b50;white-space:nowrap}
+.buildSteps:not([hidden]){display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:4px;list-style:none;margin:19px 0 10px;padding:0;color:#707871;font-size:12px}
+.buildSteps li{border-top:4px solid #e5e9e5;padding:6px 0 0 2px}
+.buildSteps .passed{color:#32674f;border-color:#25875d}
+.buildSteps .now{color:#17271f;border-color:#182e23;font-weight:650}
+.buildUnit:not([hidden]){display:block;margin:4px 0 10px;font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:#2d5440}
+#transaction .taskActions{flex-wrap:wrap;gap:7px}
+#transaction:has(.buildSteps) pre{max-height:clamp(76px,22vh,170px)}
+@media(max-width:480px){#transaction .taskActions button{font-size:12px;padding:8px}}
