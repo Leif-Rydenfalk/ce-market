@@ -42,12 +42,13 @@ fn checked(v: &Value) -> Option<Value> {
 fn public(a: &Value) -> bool {
     matches!(
         text(a, "kind"),
-        "flatpak" | "repo" | "web" | "craft" | "game"
+        "flatpak" | "repo" | "pkg" | "web" | "craft" | "game"
     )
 }
 pub fn help(apps: &Apps, data: &Value) -> Result<Value, String> {
     let id = text(data, "id");
-    let a = apps.get(id).ok_or("Unknown app")?;
+    let package = directory::get(id);
+    let a = apps.get(id).or(package.as_ref()).ok_or("Unknown app")?;
     let kind = text(data, "mode");
     let facts = json!({"name":a["name"],"category":a["category"],"summary":a["summary"],"version":a["version"]});
     if matches!(kind, "ask" | "draft") {

@@ -1,5 +1,6 @@
 mod assistant;
 mod catalog;
+mod directory;
 mod games;
 mod handling;
 mod preview;
@@ -222,7 +223,15 @@ fn inventory(apps: &Apps) -> Value {
             missed.push(name);
         }
     }
-    json!({"local":host,"installed":found,"unavailable":missed,"door":local["cells"].is_array()})
+    let managed = run("flatpak", &["list", "--user", "--app", "--columns=application,origin,branch"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| match line.split_whitespace().collect::<Vec<_>>().as_slice() {
+            [name, "flathub", "stable"] => Some(format!("flatpak:{name}")),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    json!({"local":host,"installed":found,"managed":managed,"unavailable":missed,"door":local["cells"].is_array()})
 }
 fn github(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
@@ -492,8 +501,10 @@ fn install_package(a: &Value) -> Result<String, String> {
             }
         } else {
             run(
-                "flatpak",
+                "timeout",
                 &[
+                    "20s",
+                    "flatpak",
                     "remote-add",
                     "--user",
                     "--if-not-exists",
@@ -547,7 +558,7 @@ fn route(
             "/health" => {
                 return Ok((
                     json_type,
-                    json!({"count":apps.len()}).to_string().into_bytes(),
+                    json!({"count":apps.len(),"packages":directory::count()}).to_string().into_bytes(),
                 ))
             }
             _ => {}
@@ -596,6 +607,8 @@ fn route(
                 .take(24)
                 .collect::<Vec<_>>())
         }
+        "/directory" => directory::page(text(&data, "query"), data["offset"].as_u64().unwrap_or_default() as usize, 48),
+        "/item" if id.starts_with("pkg:") => directory::get(id).ok_or("Unknown package")?,
         "/item" => resolve(apps, id)?.clone(),
         "/devices" => inventory(apps),
         "/projects" => {
@@ -706,7 +719,7 @@ fn route(
         "/open" => {
             json!({"result":act(apps,&url[1..],id,text(&data,"node"))?.chars().take(2500).collect::<String>()})
         }
-        "/reviews" | "/post" if apps.contains_key(id) => feedback(&data, url == "/post")?,
+        "/reviews" | "/post" if apps.contains_key(id) || directory::get(id).is_some() => feedback(&data, url == "/post")?,
         _ => return Err("Unknown action".into()),
     };
     Ok((json_type, result.to_string().into_bytes()))
@@ -738,6 +751,21 @@ fn main() {
     let target = args.get(1).map(String::as_str).unwrap_or("");
     if op == "prepare-game" {
         games::prepare(target).expect("prepare release");
+        return;
+    }
+    if op == "packages" {
+        if let Err(e) = directory::compile(target) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
+    if op == "directory" {
+        println!("{}",directory::page(target,args.get(2).and_then(|s|s.parse().ok()).unwrap_or(0),48));
+        return;
+    }
+    if op == "show" && target.starts_with("pkg:") {
+        println!("{}",directory::get(target).unwrap_or_default());
         return;
     }
     if op == "manifests" {
@@ -774,7 +802,7 @@ fn main() {
  "search"|"list"=>println!("{}",json!(find(&apps,target).into_iter().take(if op=="list"{usize::MAX}else{100}).collect::<Vec<_>>())),
  "inventory"=>println!("{}",inventory(&apps)),
  "show"=>println!("{}",apps.get(target).unwrap_or(&Value::Null)),
- _=>println!("ce-store search <words> | list | show <id> | inventory | call <cell:id> <op> <json> [--on device] | open <id> [--on device] | install <id or GitHub URL> [--yes]")
+ _=>println!("ce-store search <words> | directory <words> [offset] | list | show <id> | inventory | call <cell:id> <op> <json> [--on device] | open <id> [--on device] | install <id or GitHub URL> [--yes]")
  }
 }
 

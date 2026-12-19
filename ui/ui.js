@@ -1,15 +1,15 @@
 'use strict';
 const $=s=>document.querySelector(s),page=$('#page'),q=$('#q');
 let apps=[],lookup=new Map(),devices={local:'',installed:{}},screen='Browse',notice;
-const svg={Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
+const svg={Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
 function add(p,t,s='',c=''){let e=document.createElement(t);e.textContent=s;e.className=c;p.append(e);return e}
 function btn(p,s,fn,c=''){let b=add(p,'button',s,c);b.type='button';b.onclick=fn;return b}
 function glyph(p,key,w=18){let g=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS(g.namespaceURI,'path');d.setAttribute('d',svg[key]||svg.Apps);g.setAttribute('viewBox','0 0 24 24');for(let k of ['width','height'])g.setAttribute(k,w);g.append(d);p.append(g)}
 function toast(s){let t=$('#toast');t.hidden=false;t.textContent=s;clearTimeout(notice);notice=setTimeout(()=>t.hidden=true,6500)}
 async function api(path,data){let r=await fetch('/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});let v=await r.json();if(!r.ok)throw Error(v.error||'Request failed');return v}
-const routes=['Browse','Installed','Categories','Games','Apps','Cells','Sources','ArtCraft','Agents'];
-const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
-const kind=a=>({game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
+const routes=['Browse','Installed','Categories','Games','Apps','Cells','Sources','Packages','ArtCraft','Agents'];
+const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='pkg'?'ce://market/pkg/'+a.key:a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
+const kind=a=>({pkg:'Package record',game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
 const where=a=>devices.installed[a.id]||[];
 const pick=slug=>lookup.get(slug);
 const topics=Object.create(null);
@@ -65,14 +65,15 @@ function home(){
  section('Architecture & engineering','category/Architecture');shelf(apps.filter(a=>a.kind==='web'));
  discover()
 }
-let observer,bookmark;
-function watchMore(button,fn){
- observer?.disconnect();
+let observer,packageObserver,bookmark;
+function watchMore(button,fn,packages=false){
+ (packages?packageObserver:observer)?.disconnect();
  if(window.IntersectionObserver){
- observer=new IntersectionObserver(entries=>{
+ const next=new IntersectionObserver(entries=>{
  if(entries.some(e=>e.isIntersecting)&&button.isConnected&&!button.hidden)fn();
  },{rootMargin:'750px 0px'});
- observer.observe(button);
+ if(packages)packageObserver=next;else observer=next;
+ next.observe(button);
  }
 }
 function discover(){
@@ -101,7 +102,7 @@ function discover(){
  for(let a of items)card(g,a)
  }
  more.hidden=n>=entries.length;
- if(more.hidden)add(feed,'p','You’ve reached the end of this catalog.','fine');
+ if(more.hidden)directoryResults('');
  }
  append();watchMore(more,append);
 }
@@ -176,6 +177,10 @@ function actions(parent,a){
  let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',n).value=n;chooser.value=local?devices.local:hosts[0]}
  if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
  if(!local&&a.kind==='flatpak')btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
+ if(a.kind==='flatpak'&&devices.managed?.includes(a.id)){
+   btn(buttons,'Update',()=>transaction(a,'update'));
+   btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
+ }
  if(!local&&['cell','app'].includes(a.kind))add(buttons,'span','Requires an isolated adapter','fine');
 }
 async function social(p,a){
@@ -200,21 +205,24 @@ async function social(p,a){
  try{await refresh()}catch(e){summary.textContent=e.message}
 }
 function bytes(s){let m=/([\d.]+)\s*([kKMGT]?B)/.exec(s||'');return m?Number(m[1])*({B:1,kB:1e3,KB:1e3,MB:1e6,GB:1e9,TB:1e12}[m[2]]||0):0}
-async function packageInfo(a){
+function packageInfo(a){
  let p=add(page,'div','','package'),top=add(p,'div','','row'),name=add(top,'strong','Checking download…'),estimate=add(top,'span','','fine');
  let speed=add(p,'input');speed.type='range';speed.min=1;speed.max=200;speed.value=localStorage.getItem('networkSpeed')||25;speed.setAttribute('aria-label','Estimate connection speed in Mbps');
  let info=add(p,'p','','fine');
- try{
- let v=await api('estimate',{id:a.id});a.plan=v;
+ (async()=>{try{
+ const pending=a.estimate??=api('estimate',{id:a.id});
+ let v;try{v=await pending}finally{if(a.estimate===pending)delete a.estimate}
+ a.plan=v;
  name.textContent=(v.download||'Size unavailable')+(v.runtime?' + '+v.runtime+' runtime':'')+'   ·   '+(v.disk||'Unknown')+' on disk';
  speed.oninput=()=>{localStorage.setItem('networkSpeed',speed.value);let n=bytes(v.download)+bytes(v.runtime),t=Math.ceil(n*8/1e6/speed.value);estimate.textContent=speed.value+' Mbps · '+(t?'about '+(t>90?Math.ceil(t/60)+' min':t+' s')+' before setup':'No estimate')};speed.oninput();
  info.textContent='User container  ·  '+v.right+'  ·  Access requires a grant';
- if(v.installed){btn(top,'Update',()=>transaction(a,'update'));btn(top,'Uninstall',()=>transaction(a,'uninstall'))}
- }catch(e){name.textContent=e.message;speed.hidden=true}
+
+ }catch(e){name.textContent=e.message;speed.hidden=true}})();
+ return p
 }
 const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(task.open)task.close();else task.show()},'activity');
 activity.hidden=true;
-let current=null,view=null,checking=false,refreshTask;
+let current=null,view=null,checking=false,submitting=false,refreshTask;
 const active=j=>j&&['running','cancelling'].includes(j.state);
 const verbs={install:'Install',update:'Update',uninstall:'Uninstall'};
 function makeTask(a,op){
@@ -227,22 +235,24 @@ function makeTask(a,op){
  return {status,message,bar,details,log,row}
 }
 async function transaction(a,op){
- if(active(current)){if(!task.open)task.show();return}
+ if(submitting||active(current)){if(!task.open)task.show();return}
+ if(current){localStorage.setItem('finished',current.ticket);current=null;activity.hidden=true}
  const ui=makeTask(a,op);view=ui;
  if(!task.open)task.show();
  ui.message.textContent='Checking package…';
  btn(ui.row,'Dismiss',()=>task.close());
  try{
- const v=op==='uninstall'?{reference:a.plan?.reference||a.key}:a.plan||await api('estimate',{id:a.id});
+ const v=op==='uninstall'?{reference:a.plan?.reference||a.key}:await (a.estimate||api('estimate',{id:a.id}));
  if(view!==ui)return;
  ui.message.textContent=op==='uninstall'?'Remove this installation and keep your app data. Copies on other devices stay in place.':'Download · '+(v.download||'Unknown')+(v.runtime?' + '+v.runtime+' runtime':'')+'. Graphics drivers and language packs can add to the total.';
  ui.log.textContent='$ flatpak '+op+' --user --assumeyes '+(op==='install'?'flathub ':'')+v.reference;
  let start=btn(ui.row,verbs[op],async()=>{
- start.disabled=true;
+ start.disabled=true;submitting=true;
+ ui.message.textContent='Starting '+verbs[op].toLowerCase()+'…';
  try{
  const j=await api(op,{id:a.id});
  view=null;renderTask(j);pollTask()
- }catch(e){ui.message.textContent=e.message;start.disabled=false;pollTask()}
+ }catch(e){ui.message.textContent=e.message;start.disabled=false;pollTask()}finally{submitting=false}
  },op==='uninstall'?'danger':'primary')
  }catch(e){ui.message.textContent=e.message}
 }
@@ -277,11 +287,19 @@ async function pollTask(){
  if(checking)return;
  clearTimeout(refreshTask);checking=true;
  try{
+ const previous=current;
  let j=await api('job',{});
+ if(submitting||current!==previous)return;
  if(!j||j.ticket===localStorage.getItem('finished'))return;
  if(!active(j)&&current?.ticket===j.ticket&&!active(current))return;
  const finished=active(current)&&!active(j);
  renderTask(j);
+ if(finished)inventory().then(()=>{
+   if(pick(j.id)&&screen.startsWith('item/')&&decodeURIComponent(screen.slice(5))===j.id){
+     const old=$('.lead + .package');
+     if(old){const updated=packageInfo(pick(j.id));old.replaceWith(updated)}
+   }
+ }).catch(e=>toast(e.message));
  const ui=view;
  let progress=await api('progress',{id:j.id});
  if(ui!==view||!progress.lines.length)return;
@@ -290,7 +308,7 @@ async function pollTask(){
  const line=progress.lines.at(-1),step=line.match(/(\d+)\/(\d+)/),speed=line.match(/([\d.]+)\s*([kKMGT]?B\/s)/),eta=line.match(/\d+:\d+\s*$/);
  if(progress.percent!=null){ui.bar.value=progress.percent;ui.message.textContent=[step?'Step '+step[1]+' of '+step[2]:'Downloading',progress.percent+'%',speed?speed[1]+' '+speed[2]:'',eta?eta[0]+' left in step':''].filter(Boolean).join('  ·  ')}
  }
- if(finished){await inventory();if(screen.startsWith('item/'))draw()}
+
  }catch(e){if(view&&active(current))view.message.textContent='Reconnecting to Market…'}
  finally{checking=false;refreshTask=setTimeout(pollTask,active(current)?800:6000)}
 }
@@ -326,7 +344,8 @@ function detail(a){
  let controls=add(lead,'div');controls.id='controls';actions(controls,a);
  if(a.kind==='flatpak')packageInfo(a);
  if(['emberwild','spacegame'].includes(a.key))versions(a);
- if(['flatpak','repo','web','craft','game'].includes(a.kind))guide(a);
+ if(a.kind==='pkg')add(page,'p',(a.version||'Version unknown')+' · No isolated installer available for this package.','fine');
+ if(['flatpak','pkg','repo','web','craft','game'].includes(a.kind))guide(a);
  if(a.kind==='repo')add(page,'p','Source listing from Debian · No installable CE package yet.','fine');
  if(a.github?.length){
  const url='/readme/'+a.github[0].replace('/','__')+'.png', preview=add(page,'details');
@@ -353,13 +372,42 @@ function sectionAgent(p,a){
  add(p,'h3','For agents').style.marginTop='22px';
  let lines=['ce-store show '+a.id];if(a.kind==='flatpak')lines.push('ce-store install '+a.id+' --yes');
  if(a.kind==='cell'){lines.push('ce cell ops '+a.key);if(where(a).length)lines.push('ce cell call '+a.key+' <OP> <JSON> --on '+where(a)[0])}
- else if(a.kind!=='repo')lines.push('ce-store open '+uri(a));add(p,'pre',lines.join('\n'));
+ else if(!['pkg','repo'].includes(a.kind))lines.push('ce-store open '+uri(a));add(p,'pre',lines.join('\n'));
+}
+function directoryResults(query){
+ const block=add(page,'section');add(block,'h2','Distribution packages');
+ const hint=add(block,'p','Searching Debian and Nixpkgs…','fine');
+ const grid=add(block,'div','','grid'),more=btn(block,'Load more packages',append);
+ let offset=0;
+ async function append(){
+   if(more.disabled||!block.isConnected)return;
+   more.disabled=true;
+   try{
+     const data=await api('directory',{query,offset});
+     if(!block.isConnected)return;
+     for(const a of data.rows)card(grid,a);
+     offset=data.next;
+     hint.textContent=grid.childElementCount?'Debian and Nixpkgs · '+data.total.toLocaleString()+' indexed · Package information only':'No matching packages';
+     more.hidden=!data.more;
+     more.textContent='Load more packages';
+     if(data.more)watchMore(more,append,true);
+   }catch(e){hint.textContent=e.message;more.textContent='Retry'}
+   finally{more.disabled=false}
+ }
+ append()
 }
 function draw(){
- observer?.disconnect();
+ packageObserver?.disconnect();observer?.disconnect();
  page.replaceChildren();
  const hash=location.hash.slice(1)||'Browse';screen=hash;nav();
- if(hash.startsWith('item/')){try{detail(pick(decodeURIComponent(hash.slice(5))))}catch(e){add(page,'p',e.message)}return}
+ if(hash.startsWith('item/')){try{
+ const id=decodeURIComponent(hash.slice(5));
+ if(id.startsWith('pkg:')&&!pick(id)){
+ const loading=add(page,'p','Loading package…','fine');
+ api('item',{id}).then(a=>{if(loading.isConnected){loading.remove();lookup.set(id,a);detail(a)}}).catch(e=>loading.textContent=e.message)
+ }else detail(pick(id))
+ }catch(e){add(page,'p',e.message)}return}
+ if(screen==='Packages')return directoryResults(q.value.trim());
  if(screen==='Agents')return agents();
  if(['Projects','Resources','Publish','Hosted'].includes(screen))return workspace(screen);
  if(screen==='Categories'&&!q.value){
@@ -399,7 +447,7 @@ function draw(){
    g=add(container,'div','','grid');append()
  }
  let cats=[...new Set(list.map(a=>a.category))].sort();if(cats.length>1)for(let cat of ['All',...cats])btn(bar,cat,()=>render(cat==='All'?'':cat));
- render('');watchMore(more,append)
+ render('');watchMore(more,append);if(query)directoryResults(query)
 }
 async function inventory(){
  devices=await api('inventory');let missed=devices.unavailable||[];$('#machine').textContent=devices.local+' · '+apps.length.toLocaleString()+' entries'+(missed.length?' · Unavailable: '+missed.join(', '):'');
@@ -410,7 +458,7 @@ $('#back').onclick=()=>{if(screen.startsWith('item/')){if(bookmark)history.back(
 $('#close').onclick=()=>$('#lightbox').close();
 $('#sync').onclick=()=>inventory().catch(e=>toast(e.message));
 let timer;
-q.oninput=()=>{if(screen!=='Browse')history.replaceState(null,'','#Browse');clearTimeout(timer);timer=setTimeout(()=>{draw();scrollTo(0,0)},90)};
+q.oninput=()=>{if(screen!=='Browse'&&screen!=='Packages')history.replaceState(null,'','#Browse');clearTimeout(timer);timer=setTimeout(()=>{draw();scrollTo(0,0)},90)};
 window.onhashchange=()=>{
  if(location.hash.startsWith('#item/')&&!screen.startsWith('item/'))bookmark={screen,y:scrollY,query:q.value,n:$('.discover')?.children.length||0,count:page.querySelectorAll('.tile').length};
  const saved=bookmark?.screen===(location.hash.slice(1)||'Browse')?bookmark:null;
@@ -424,9 +472,3 @@ window.onhashchange=()=>{
 };
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();q.focus();q.select()}};
 (async()=>{try{apps=await api('catalog');for(let a of apps){a.category=classify(a);(topics[a.category]??=[]).push(a);lookup.set(a.id,a);a.search=[a.name,a.id,a.summary,a.category,...(a.tags||[]),...(Array.isArray(a.ops)?a.ops:[]),...(a.github||[])].join(' ').toLowerCase()}draw();pollTask();await inventory()}catch(e){toast(e.message)}})();
-
-
-
-
-
-

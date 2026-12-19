@@ -134,18 +134,14 @@ pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
     let reference = reference(key);
     let installed = run("flatpak", &["info", "--user", "--show-origin", &reference]).as_deref()
         == Ok("flathub");
-    let meta = run("flatpak", &["remote-info", "--user", "flathub", &reference]).or_else(|_| {
-        run(
-            "flatpak",
-            &["remote-info", "--system", "flathub", &reference],
-        )
-    })?;
+    let remote_info = |package: &str| {
+        let info = |scope: &str| run("timeout", &["7s", "flatpak", "remote-info", scope, "flathub", package]);
+        info("--user").or_else(|_| info("--system"))
+    };
+    let meta = remote_info(&reference).map_err(|_| "Download size unavailable. Check the Flathub connection and retry.")?;
     let runtime = size(&meta, "Runtime:");
     let extra = if !runtime.is_empty() && run("flatpak", &["info", "--user", &runtime]).is_err() {
-        run("flatpak", &["remote-info", "--user", "flathub", &runtime])
-            .or_else(|_| run("flatpak", &["remote-info", "--system", "flathub", &runtime]))
-            .map(|r| size(&r, "Download:"))
-            .unwrap_or_default()
+        remote_info(&runtime).map(|r| size(&r, "Download:")).unwrap_or_default()
     } else {
         String::new()
     };
