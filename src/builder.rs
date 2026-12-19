@@ -156,6 +156,26 @@ fn stage(root: &Path, stage: &Path) -> Result<String> {
     }
     Ok(digest)
 }
+// A previously prepared local compiler cache can speed up cold starts. Its
+// lower layer remains immutable. Cargo writes only to an anonymous upper layer.
+fn checkpoint(src: &Path, cache: &Path) -> Option<PathBuf> {
+    let repo = src.strip_prefix(home().join("dev/Market")).ok()?;
+    if repo.components().count() != 2 || !repo.iter().all(|part| part.to_str().is_some_and(valid)) {
+        return None;
+    }
+    let key = cache.file_name()?.to_str()?;
+    if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dir = home()
+        .join(".local/share/ce-store/checkpoints/rust-1.100.0")
+        .join(repo)
+        .join(key);
+    if dir.canonicalize().ok()? != dir || !dir.join("debug/build").is_dir() {
+        return None;
+    }
+    Some(dir)
+}
 fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
     let mut cmd = Command::new("/usr/bin/systemd-run");
     cmd.args([
@@ -216,6 +236,11 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
         .arg(cache)
         .arg("/cargo");
     } else {
+        if let Some(lower) = checkpoint(src, cache) {
+            cmd.arg("--overlay-src")
+                .arg(lower)
+                .args(["--tmp-overlay", "/tmp/target"]);
+        }
         cmd.args([
             "--symlink",
             "/usr/bin/gcc",
@@ -275,6 +300,9 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
     } else {
         log(file, "Using cached dependencies for these exact manifests")?;
     }
+    if checkpoint(path, &cache).is_some() {
+        log(file, "Reusing a local compiler checkpoint · read-only")?;
+    }
     let started = std::time::Instant::now();
     exec(
         &mut room(path, &cache, &kit, false),
@@ -316,4 +344,18 @@ fn network_only_for_fetch() {
             !fetch
         );
     }
+}
+
+#[test]
+fn checkpoint_requires_a_scoped_checkout() {
+    let key = "a".repeat(64);
+    for path in [
+        "outside",
+        "dev/Market/owner",
+        "dev/Market/owner/repo/nested",
+        "dev/Market/owner/..",
+    ] {
+        assert!(checkpoint(&home().join(path), Path::new(&key)).is_none());
+    }
+    assert!(checkpoint(&home().join("dev/Market/owner/repo"), Path::new("invalid")).is_none());
 }
