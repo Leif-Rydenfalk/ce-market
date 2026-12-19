@@ -27,7 +27,7 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
     start_for(a, op, "")
 }
 pub fn start_for(a: &Value, op: &str, owner: &str) -> Result<Value, String> {
-    let edit = op == "edit" && a["github"].as_array().is_some_and(|v| v.len() == 1);
+    let edit = matches!(op,"edit"|"build") && a["github"].as_array().is_some_and(|v| v.len() == 1);
     let native = a["kind"] == "craft"
         && a["nativeBytes"].is_number()
         && matches!(op, "install" | "uninstall");
@@ -120,7 +120,7 @@ fn size(meta: &str, field: &str) -> String {
 pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
     let key = text(a, "key");
     let current = job();
-    let custom = a["kind"] == "craft" || (current["id"] == a["id"] && current["op"] == "edit");
+    let custom = a["kind"] == "craft" || (current["id"] == a["id"] && matches!(text(&current,"op"),"edit"|"build"));
     if custom && verb == "estimate" {
         return Err("See the release size on this app".into());
     }

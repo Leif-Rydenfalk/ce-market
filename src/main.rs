@@ -741,7 +741,7 @@ fn route(
         }
         "/job" => handling::job(),
         "/cancel" => handling::cancel(&data)?,
-        "/install" | "/uninstall" | "/update" | "/edit" => {
+        "/install" | "/uninstall" | "/update" | "/edit" | "/build" => {
             handling::start(resolve(apps, id)?, &url[1..], text(&data, "node"))?
         }
         "/open" => {

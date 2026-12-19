@@ -411,6 +411,10 @@ async function recipes(a){
  let r=await api('recipe',{id:a.id});if(!box.isConnected)return;
  let matches=r.ids.map(pick).filter(Boolean);
  note.textContent=({source:'Same GitHub project · Installs the Flathub edition. Review the publisher before installing.',pi:'Pi suggestions · Similar names only. Check each project before choosing.',similar:'Similar names · Source identity has not been confirmed.',unavailable:'No matching desktop package. This source needs an isolated build recipe.'})[r.mode];
+ if(r.mode==='unavailable'&&editable(a)&&a.tags?.includes('rust')){
+   top.querySelector('strong').textContent='Build from source';
+   note.textContent='Test build downloads the locked dependencies and compiles your checkout offline. The output is temporary. Open the project in VS Code to edit it.';
+ }
  for(const app of matches){
  const row=add(box,'div','','row');btn(row,app.name+' · '+app.key,()=>location.hash=route(app),'link');
  if(r.mode==='source')actions(row,app);else btn(row,'Inspect',()=>location.hash=route(app))
@@ -428,6 +432,7 @@ function actions(parent,a){
  if(a.nativeBytes&&local)btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
  if(editable(a))btn(buttons,'Edit in VS Code',()=>transaction(a,'edit'));
  if(installable(a))btn(buttons,'Install on device',()=>deploy(a));
+ if(editable(a)&&(a.nativeBytes||a.tags?.includes('rust')))btn(buttons,'Test build',()=>transaction(a,'build')).title='Fetch locked dependencies and compile offline in a temporary workspace';
  if(a.kind==='flatpak'&&devices.managed?.includes(a.id)){
    btn(buttons,'Update',()=>transaction(a,'update'));
    btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
@@ -486,7 +491,7 @@ const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper
 activity.hidden=true;
 let current=null,view=null,checking=false,submitting=false,refreshTask;
 const active=j=>j&&['running','cancelling'].includes(j.state);
-const verbs={edit:'Prepare source',install:'Install',update:'Update',uninstall:'Uninstall'};
+const verbs={build:'Test build',edit:'Prepare source',install:'Install',update:'Update',uninstall:'Uninstall'};
 function makeTask(a,op){
  task.replaceChildren();let head=add(task,'div','','taskHead');icon(head,a);
  let col=add(head,'div');add(col,'strong',a.name);let status=add(col,'p',verbs[op]+' on this device','fine');
@@ -503,8 +508,8 @@ async function transaction(a,op){
  if(current){localStorage.setItem('finished',current.ticket);current=null;activity.hidden=true}
  const ui=makeTask(a,op);view=ui;
  if(!task.open)task.show();
- if(op==='install'||op==='edit'){
-   submitting=true;ui.message.textContent=op==='edit'?'Preparing source…':'Starting install…';btn(ui.row,'Hide',()=>task.close());
+ if(op==='install'||op==='edit'||op==='build'){
+   submitting=true;ui.message.textContent=op==='build'?'Preparing an isolated build…':op==='edit'?'Preparing source…':'Starting install…';btn(ui.row,'Hide',()=>task.close());
    try{
      const j=await api(op,{id:a.id});view=null;renderTask(j);if(automatic.checked)coachTask(a,j)
    }catch(e){
@@ -543,7 +548,7 @@ async function coachTask(a,j){
 }
 function renderTask(j){
  let fresh=current?.ticket!==j.ticket||!view,changed=current?.state!==j.state;
- if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for the worker…';view.details.open=j.op==='edit'||!!pick(j.id)?.nativeBytes}
+ if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for the worker…';view.details.open=j.op==='build'||j.op==='edit'||!!pick(j.id)?.nativeBytes}
  if(j.advice&&j.advice.state!=='off'&&(fresh||!current?.advice)){
    presentHelp(j.advice,j.name+' · '+verbs[j.op],j.op);
    const advice=add(task,'div','','advice');add(advice,'strong',j.advice.answer?'Local guidance':'Suggested check');add(advice,'p',j.advice.answer||j.advice.hint);
@@ -552,10 +557,10 @@ function renderTask(j){
  current=j;activity.hidden=false;
  let {row,status,message,log,bar}=view;
  let running=active(j);
- const label={running:{edit:'Preparing source',install:'Installing',update:'Updating',uninstall:'Removing'}[j.op],cancelling:'Cancelling…',cancelled:'Cancelled',error:'Couldn’t finish',done:{edit:'Source ready',install:'Installed',update:'Updated',uninstall:'Uninstalled'}[j.op]}[j.state];
+ const label={running:{build:'Testing build',edit:'Preparing source',install:'Installing',update:'Updating',uninstall:'Removing'}[j.op],cancelling:'Cancelling…',cancelled:'Cancelled',error:'Couldn’t finish',done:{build:'Build passed',edit:'Source ready',install:'Installed',update:'Updated',uninstall:'Uninstalled'}[j.op]}[j.state];
  activity.textContent=label+' · '+j.name;
  if(fresh||changed){
- status.textContent=label;message.textContent=running?(j.op==='edit'?'Preparing your workspace…':'Preparing packages…'):(j.state==='error'?j.result:j.state==='cancelled'?'Stopped. You can try again at any time.':j.op==='uninstall'?'Saved data was kept.':j.op==='edit'?j.result:'Finished on this device.');
+ status.textContent=label;message.textContent=running?(j.op==='build'?'Checking locked dependencies…':j.op==='edit'?'Preparing your workspace…':'Preparing packages…'):(j.state==='error'?j.result:j.state==='cancelled'?'Stopped. You can try again at any time.':j.op==='uninstall'?'Saved data was kept.':['edit','build'].includes(j.op)?j.result:'Finished on this device.');
  bar.hidden=!running;bar.removeAttribute('value');row.replaceChildren();
  if(running){
  btn(row,'Hide',()=>task.close());
@@ -563,7 +568,7 @@ function renderTask(j){
  let cancel=btn(row,'Cancel download',async()=>{
  cancel.disabled=true;try{const v=await api('cancel',{id:j.id,ticket:j.ticket});renderTask(v)}catch(e){message.textContent=e.message;cancel.disabled=false}
  },'danger');
- if(j.op==='uninstall')cancel.textContent='Cancel removal';if(j.op==='edit')cancel.textContent='Cancel checkout';
+ if(j.op==='uninstall')cancel.textContent='Cancel removal';if(j.op==='build')cancel.textContent='Cancel build';if(j.op==='edit')cancel.textContent='Cancel checkout';
  }
  }else{
  btn(row,'Dismiss',()=>{localStorage.setItem('finished',j.ticket);task.close();activity.hidden=true;current=null;view=null});
@@ -597,6 +602,13 @@ async function pollTask(){
  ui.log.textContent=progress.lines.join('\n');if(ui.details.open)ui.log.scrollTop=ui.log.scrollHeight;
  if(j.state==='running'&&current.state==='running'){
  const line=progress.lines.at(-1),step=line.match(/(\d+)\/(\d+)/),speed=line.match(/([\d.]+)\s*([kKMGT]?B\/s)/),eta=line.match(/\d+:\d+\s*$/);
+ if(j.op==='build'){
+   for(const entry of progress.lines){
+     if(/cargo fetch --locked|Updating crates.io|Updating git repository|^ +Downloaded /.test(entry))ui.phase='Fetching locked dependencies…';
+     if(/cargo build --frozen|^ +Compiling /.test(entry))ui.phase='Compiling offline · Temporary output';
+   }
+   ui.message.textContent=ui.phase||'Preparing your workspace…';return
+ }
  if(progress.percent!=null){ui.bar.value=progress.percent;ui.message.textContent=[step?'Step '+step[1]+' of '+step[2]:'Downloading',progress.percent+'%',speed?speed[1]+' '+speed[2]:'',eta?eta[0]+' left in step':''].filter(Boolean).join('  ·  ')}
  }
 
@@ -623,6 +635,7 @@ function commandIntent(input,a){
    s=s.slice(0,i)+' it'+rest;break
  }
  s=s.replace(/^get (it|this app|this) installed$/,'install $1').replace(/^(?:set|setup) (it|this app|this) up$/,'install $1').replace(/^(?:clone|download|get) (?:the )?(?:source ?code|source|repo) (?:of|for) it$/,'download the source');
+ if(/^(?:test build|test the build|build|compile|check the build)(?: it| this| the app| this app| the project| from source| it from source)?$/.test(s))return 'build';
  if(/^(?:install|instal|isntall|download and install|setup|set up)(?: (?:it|this|this app|the app|this application|it locally|it here))?$/.test(s))return 'install';
  if(/^(?:download|clone|get) (?:the |its )?(?:source ?code|source|repo)(?: and|,)? (?:open|edit)(?: it)? (?:in|with) (?:vs ?code|visual studio code)$/.test(s))return 'edit';
  if(/^(?:open|launch|start)(?: (?:it|this|this app|the app))?$/.test(s))return 'open';
@@ -663,20 +676,20 @@ async function talk(a,value){
  }else if(op==='open'){
    if(a.kind==='pkg'||a.kind==='repo')response='Choose a published app under Install options, or ask me to open the source in VS Code.';
    else{const result=await api('open',{id:a.id});response=result.result||'Launch requested.'}
- }else if(op==='install'||op==='edit'){
+ }else if(op==='install'||op==='edit'||op==='build'){
    let jobApp=a;
    if(op==='install'&&['repo','pkg'].includes(a.kind)){
      const r=await api('recipe',{id:a.id});
      jobApp=r.mode==='source'&&r.ids.length===1?pick(r.ids[0]):null
    }
    if(!jobApp)response='I couldn’t confirm a unique desktop package. Inspect the suggestions or open the source in VS Code.';
-   else if(op==='edit'&&(!editable(jobApp)))response='This listing needs one linked public source repository before I can open it in VS Code.';
+   else if(['edit','build'].includes(op)&&(!editable(jobApp)))response='This listing needs one linked public source repository before I can open it in VS Code.';
    else if(op==='install'&&where(jobApp).includes(devices.local))response=jobApp.name+' is already installed here. Say “open it” to launch.';
    else if(op==='install'&&!installable(jobApp))response='No verified native package is linked yet.'+(editable(jobApp)?' I can prepare the source in VS Code.':'');
    else if(submitting||active(current)){if(helper.open)helper.close();if(!task.open)task.show();response='Another task is running. You can watch or cancel it in Downloads.'}
    else{
      await transaction(jobApp,op);
-     response=current?.id===jobApp.id?(op==='edit'?'Preparing a local checkout for VS Code.':'Installing '+jobApp.name+'.')+' Follow the live log in Downloads.':view?.message.textContent||'Task not started.'
+     response=current?.id===jobApp.id?(op==='build'?'Testing a temporary build of '+jobApp.name+'.':op==='edit'?'Preparing a local checkout for VS Code.':'Installing '+jobApp.name+'.')+' Follow the live log in Downloads.':view?.message.textContent||'Task not started.'
    }
  }else if(a.kind==='pkg'){
    const result=await api('assist',{mode:'ask',id:a.id,question:value});remember(a,'Local AI',result.answer);return result.answer

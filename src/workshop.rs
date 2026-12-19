@@ -1,4 +1,6 @@
-//! Local installation and editable checkouts. The model never supplies commands or URLs.
+#[path = "builder.rs"]
+mod builder;
+// Local installation and editable checkouts. The model never supplies commands or URLs.
 use super::*;
 use std::{io::Write, os::unix::process::CommandExt};
 type Result<T> = std::result::Result<T, String>;
@@ -26,6 +28,13 @@ fn plan(a: &Value) -> Result<Value> {
     Ok(r)
 }
 pub fn enrich(apps: &mut Apps) {
+    let market = "repo:leif-rydenfalk__ce-market";
+    apps.entry(market.to_string()).or_insert_with(||json!({
+        "id":market,"kind":"repo","name":"CE Market","category":"GitHub",
+        "key":"leif-rydenfalk__ce-market","tags":["rust","development"],"images":[],
+        "github":["leif-rydenfalk/ce-market"],"url":"https://github.com/Leif-Rydenfalk/ce-market",
+        "summary":"Source for the Market catalog, installer and local assistant."
+    }));
     let releases = plans();
     for (name, r) in releases.as_object().unwrap() {
         if let Some(a) = apps.get_mut(&format!("craft:{name}")) {
@@ -62,15 +71,54 @@ fn check() -> Result<()> {
 fn exec(c: &mut Command, file: &mut fs::File, step: &str) -> Result<()> {
     check()?;
     log(file, step)?;
+    let bounded = c.get_program() == "/usr/bin/systemd-run";
     let mut proc = c
         .process_group(0)
         .stdin(Stdio::null())
-        .stdout(file.try_clone().map_err(err)?)
-        .stderr(file.try_clone().map_err(err)?)
+        .stdout(if bounded {
+            Stdio::null()
+        } else {
+            file.try_clone().map_err(err)?.into()
+        })
+        .stderr(if bounded {
+            Stdio::piped()
+        } else {
+            file.try_clone().map_err(err)?.into()
+        })
         .spawn()
         .map_err(err)?;
+    let mut reader = if let Some(mut pipe) = proc.stderr.take() {
+        let mut out = file.try_clone().map_err(err)?;
+        Some(thread::spawn(move || {
+            use std::io::Read;
+            let mut buf = [0u8; 8192];
+            let mut left = 4 * 1024 * 1024;
+            while let Ok(n) = pipe.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if left == 0 {
+                    continue;
+                }
+                let safe: String = String::from_utf8_lossy(&buf[..n])
+                    .chars()
+                    .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+                    .collect();
+                let _ = out.write_all(safe.as_bytes());
+                left = usize::saturating_sub(left, n);
+                if left == 0 {
+                    let _ = writeln!(out, "\nBuild log limit reached.");
+                }
+            }
+        }))
+    } else {
+        None
+    };
     loop {
         if let Some(s) = proc.try_wait().map_err(err)? {
+            if let Some(t) = reader.take() {
+                let _ = t.join();
+            }
             if s.success() {
                 return check();
             }
@@ -395,7 +443,7 @@ fn source(a: &Value) -> Result<String> {
     }
     Ok(repo)
 }
-fn checkout(a: &Value, file: &mut fs::File) -> Result<String> {
+fn checkout(a: &Value, file: &mut fs::File, build: bool) -> Result<String> {
     let repo = source(a)?;
     let (owner, name) = repo.split_once('/').ok_or("Bad source")?;
     let parent = home().join("dev/Market").join(owner);
@@ -469,6 +517,9 @@ fn checkout(a: &Value, file: &mut fs::File) -> Result<String> {
             )?;
         }
         fs::rename(temp, &path).map_err(err)?;
+    }
+    if build {
+        return builder::compile(&path, file);
     }
     let mut tools = Vec::new();
     let toolchain =
@@ -565,8 +616,8 @@ pub fn run_job(a: &Value, op: &str) -> Result<String> {
     fs::create_dir_all(path.parent().unwrap()).map_err(err)?;
     let mut file = fs::File::create(path).map_err(err)?;
     log(&mut file, &format!("Market · {op} · {}", text(a, "id")))?;
-    if op == "edit" {
-        return checkout(a, &mut file);
+    if matches!(op, "edit" | "build") {
+        return checkout(a, &mut file, op == "build");
     }
     let result = craft(a, op, &mut file)?;
     if op == "uninstall" {
@@ -593,6 +644,10 @@ fn release_policy() {
         );
     }
     enrich(&mut apps);
+    let market = apps.remove("repo:leif-rydenfalk__ce-market").unwrap();
+    assert_eq!(source(&market).unwrap(), "leif-rydenfalk/ce-market");
+    assert!(plan(&market).is_err());
+    assert_eq!(apps.len(), plans().as_object().unwrap().len());
     for a in apps.values() {
         let r = plan(a).unwrap();
         assert_eq!(text(&r, "sha256").len(), 64);
