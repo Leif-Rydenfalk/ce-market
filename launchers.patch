@@ -1,22 +1,42 @@
 --- a/ce-launchpad-store
 +++ b/ce-launchpad-store
-@@ -1,2 +1,16 @@
+@@ -1,2 +1,36 @@
  #!/bin/bash
 -exec /usr/local/bin/ce-app-window ce-win-store "Launchpad & App Store" "http://127.0.0.1:19690/store"
 +set -eu
++exec 7>"${XDG_RUNTIME_DIR:?}/ce-market-window.lock"
++flock -w 12 7 || exit 1
++mesh=$(wmctrl -d | awk 'tolower($NF)=="mesh"{print $1;exit}')
++market_window() {
++ wmctrl -lx | awk 'tolower($3) ~ /[.]ce-win-store$/ || ($3=="ce-market-app.ce-market-app" && $5=="Market") {print $1;exit}'
++}
++restore() {
++ if [ -n "$mesh" ]; then wmctrl -ir "$1" -t "$mesh"; fi
++ wmctrl -ir "$1" -b remove,hidden
++ wmctrl -ir "$1" -b add,maximized_vert,maximized_horz
++ if [ "${CE_BACKGROUND:-0}" != 1 ]; then wmctrl -ia "$1"; fi
++}
 +target=http://127.0.0.1:19743/
 +if [ -n "${1:-}" ]; then
 +  [[ "$1" =~ ^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$ ]] || exit 2
 +  target+="#item/$1"
 +else
-+  window=$(wmctrl -lx | awk 'tolower($3) ~ /[.]ce-win-store$/ || ($3=="ce-market-app.ce-market-app" && $5=="Market") {print $1;exit}')
-+  if [ -n "$window" ]; then exec wmctrl -ia "$window"; fi
++  window=$(market_window)
++  if [ -n "$window" ]; then restore "$window"; exit 0; fi
 +fi
 +if ! curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:19743/health; then
 +  systemctl --user start ce-store.service
 +  for i in {1..30}; do curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:19743/health && break; sleep .2; done
 +fi
-+exec /usr/local/bin/ce-app-window ce-win-store Market "$target"
++/usr/local/bin/ce-app-window ce-win-store Market "$target" 7>&- </dev/null >/dev/null 2>&1 &
++for i in {1..90}; do
++  window=$(market_window)
++  if [ -n "$window" ]; then restore "$window"; exit 0; fi
++  sleep .12
++done
++notify-send Market "Market couldn't open. The catalog is still available through ce-store search."
++exit 1
++
 +
 --- a/ce-workspace-launch
 +++ b/ce-workspace-launch
@@ -29,12 +49,17 @@
    windows() {
      local wid desk
      wmctrl -lx | awk -v re="${classes[$1]}" 'tolower($3) ~ re {print $1, $2}' |
-@@ -100,7 +100,7 @@
-       1) if command -v code >/dev/null; then code --new-window
+@@ -97,10 +97,10 @@
+   launch() {
+     case "$1" in
+       0) "$CE_OPS_BIN" ;;
+-      1) if command -v code >/dev/null; then code --new-window
++      1) if command -v code >/dev/null; then if [ -d "$HOME/dev/ce-market" ]; then code --new-window "$HOME/dev/ce-market"; else code --new-window; fi
           else xfce4-terminal --disable-server --class=ce-os-dev-term --title="ce-os Dev"; fi ;;
-       2) "$CE_CHAT_BIN" ;;
+-      2) "$CE_CHAT_BIN" ;;
 -      3) "$CE_MARKET_APP_BIN" ;;
-+      3) /usr/local/bin/ce-launchpad-store ;;
++      2) "$CE_CHAT_BIN" --trana ;;
++      3) CE_BACKGROUND=1 /usr/local/bin/ce-launchpad-store ;;
        4) for _ in {1..12}; do
             if curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:18789/; then
               /usr/local/bin/ce-app-window ce-win-ai OpenClaw http://127.0.0.1:18789/
@@ -82,3 +107,22 @@
  
  echo "[ce-net-browser] Resolved ${RAW_TARGET} -> ${URL}"
 +
+--- a/ce-grid-tile
++++ b/ce-grid-tile
+@@ -31,6 +31,7 @@
+ except Exception:
+     sys.exit(0)
+ 
++active = next((line.split()[0] for line in run(["wmctrl","-d"]).splitlines() if line.split()[1] == "*"),None)
+ by_ws = {}
+ for line in wins_raw:
+     parts = line.split(None, 7)
+@@ -38,7 +39,7 @@
+         continue
+     wid, ws, x, y, w, h, wclass = parts[:7]
+     title = parts[7] if len(parts) > 7 else ""
+-    if ws == "-1":
++    if ws == "-1" or ("--all" not in sys.argv and ws != active):
+         continue
+     lc = (wclass + " " + title).lower()
+     if any(skip in lc for skip in ("xfce4-panel", "xfdesktop", "plank", "rofi", "ce-launchpad", "plank")):

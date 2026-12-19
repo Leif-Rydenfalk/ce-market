@@ -212,29 +212,89 @@ async function packageInfo(a){
  if(v.installed){btn(top,'Update',()=>transaction(a,'update'));btn(top,'Uninstall',()=>transaction(a,'uninstall'))}
  }catch(e){name.textContent=e.message;speed.hidden=true}
 }
-let running=false;
+const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(task.open)task.close();else task.show()},'activity');
+activity.hidden=true;
+let current=null,view=null,checking=false,refreshTask;
+const active=j=>j&&['running','cancelling'].includes(j.state);
+const verbs={install:'Install',update:'Update',uninstall:'Uninstall'};
+function makeTask(a,op){
+ task.replaceChildren();let head=add(task,'div','','taskHead');icon(head,a);
+ let col=add(head,'div');add(col,'strong',a.name);let status=add(col,'p',verbs[op]+' on this device','fine');
+ let hide=btn(head,'×',()=>task.close(),'hide');hide.ariaLabel='Close';
+ let message=add(task,'p','','message'),bar=add(task,'progress');bar.max=100;bar.hidden=true;
+ let details=add(task,'details');add(details,'summary','Command & details');let log=add(details,'pre');
+ let row=add(task,'div','','taskActions');
+ return {status,message,bar,details,log,row}
+}
 async function transaction(a,op){
- if(running)return toast('A package change is already running.');
- const id=a.id,v=a.plan||await api('estimate',{id}).catch(e=>{toast(e.message)});
- if(!v)return;
- let dialog=$('#transaction');dialog.replaceChildren();
- const title=({update:'Update',uninstall:'Uninstall',install:'Install'})[op];
- add(dialog,'h2',title+' '+a.name);add(dialog,'p',op==='uninstall'?'Remove the local package and keep saved data. Other devices are unchanged.':'Download estimate · '+v.download+(v.runtime?' + '+v.runtime:'')+'   /   '+v.disk+' on disk');
- const bar=add(dialog,'progress');bar.max=100;bar.value=0;
- const report=add(dialog,'p','Review the command before continuing.','fine');
- let cmd='$ flatpak '+op+' --user --assumeyes '+(op==='install'?'flathub ':'')+v.reference;
- const log=add(dialog,'pre',cmd),row=add(dialog,'div','','row');
- let start=btn(row,title,go,'primary'),term=btn(row,'Open terminal',()=>api('terminal',{id}).catch(e=>toast(e.message))),close=btn(row,'Cancel',()=>dialog.close());term.hidden=true;
- dialog.oncancel=e=>{if(running)e.preventDefault()};dialog.showModal();
- async function go(){
- running=true;start.disabled=true;close.disabled=true;bar.removeAttribute('value');report.textContent=title+' in progress…';
- let poll=async()=>{try{let v=await api('progress',{id});if(!running||!v.lines.length)return;term.hidden=false;log.textContent=v.lines.join('\n');log.scrollTop=log.scrollHeight;if(v.percent!=null){bar.value=v.percent;report.textContent=v.percent+'% of current step'}}catch{}};
- let interval=setInterval(poll,700);
- try{let result=await api(op,{id});await poll();bar.value=100;report.textContent=result.result;await inventory();if(screen.startsWith('item/'))draw()}
- catch(e){bar.value=0;report.textContent=e.message;await poll();report.textContent=e.message}
- finally{running=false;clearInterval(interval);close.disabled=false;close.textContent='Close';start.hidden=true}
+ if(active(current)){if(!task.open)task.show();return}
+ const ui=makeTask(a,op);view=ui;
+ if(!task.open)task.show();
+ ui.message.textContent='Checking package…';
+ btn(ui.row,'Dismiss',()=>task.close());
+ try{
+ const v=op==='uninstall'?{reference:a.plan?.reference||a.key}:a.plan||await api('estimate',{id:a.id});
+ if(view!==ui)return;
+ ui.message.textContent=op==='uninstall'?'Remove this installation and keep your app data. Copies on other devices stay in place.':'Download · '+(v.download||'Unknown')+(v.runtime?' + '+v.runtime+' runtime':'')+'. Graphics drivers and language packs can add to the total.';
+ ui.log.textContent='$ flatpak '+op+' --user --assumeyes '+(op==='install'?'flathub ':'')+v.reference;
+ let start=btn(ui.row,verbs[op],async()=>{
+ start.disabled=true;
+ try{
+ const j=await api(op,{id:a.id});
+ view=null;renderTask(j);pollTask()
+ }catch(e){ui.message.textContent=e.message;start.disabled=false;pollTask()}
+ },op==='uninstall'?'danger':'primary')
+ }catch(e){ui.message.textContent=e.message}
+}
+function renderTask(j){
+ let fresh=current?.ticket!==j.ticket||!view,changed=current?.state!==j.state;
+ if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for Flatpak…'}
+ current=j;activity.hidden=false;
+ let {row,status,message,log,bar}=view;
+ let running=active(j);
+ const label={running:{install:'Installing',update:'Updating',uninstall:'Removing'}[j.op],cancelling:'Cancelling…',cancelled:'Cancelled',error:'Couldn’t finish',done:{install:'Installed',update:'Updated',uninstall:'Uninstalled'}[j.op]}[j.state];
+ activity.textContent=label+' · '+j.name;
+ if(fresh||changed){
+ status.textContent=label;message.textContent=running?'Preparing packages…':(j.state==='error'?j.result:j.state==='cancelled'?'Stopped. You can try again at any time.':j.op==='uninstall'?'Saved data was kept.':'Finished on this device.');
+ bar.hidden=!running;bar.removeAttribute('value');row.replaceChildren();
+ if(running){
+ btn(row,'Hide',()=>task.close());
+ if(j.state==='running'){
+ let cancel=btn(row,'Cancel download',async()=>{
+ cancel.disabled=true;try{const v=await api('cancel',{id:j.id,ticket:j.ticket});renderTask(v)}catch(e){message.textContent=e.message;cancel.disabled=false}
+ },'danger');
+ if(j.op==='uninstall')cancel.textContent='Cancel removal';
+ }
+ }else{
+ btn(row,'Dismiss',()=>{localStorage.setItem('finished',j.ticket);task.close();activity.hidden=true;current=null;view=null});
+ if(j.state!=='done'&&pick(j.id))btn(row,'Try again',()=>transaction(pick(j.id),j.op),'primary');
+ if(j.state==='done'&&j.op!=='uninstall'&&pick(j.id))btn(row,'Open',e=>launch(pick(j.id),'open',e.currentTarget),'primary');
+ }
+ if(!view.details.querySelector('button'))btn(view.details,'Open terminal',()=>api('terminal',{id:j.id}).catch(e=>toast(e.message)));
  }
 }
+async function pollTask(){
+ if(checking)return;
+ clearTimeout(refreshTask);checking=true;
+ try{
+ let j=await api('job',{});
+ if(!j||j.ticket===localStorage.getItem('finished'))return;
+ if(!active(j)&&current?.ticket===j.ticket&&!active(current))return;
+ const finished=active(current)&&!active(j);
+ renderTask(j);
+ const ui=view;
+ let progress=await api('progress',{id:j.id});
+ if(ui!==view||!progress.lines.length)return;
+ ui.log.textContent=progress.lines.join('\n');if(ui.details.open)ui.log.scrollTop=ui.log.scrollHeight;
+ if(j.state==='running'&&current.state==='running'){
+ const line=progress.lines.at(-1),step=line.match(/(\d+)\/(\d+)/),speed=line.match(/([\d.]+)\s*([kKMGT]?B\/s)/),eta=line.match(/\d+:\d+\s*$/);
+ if(progress.percent!=null){ui.bar.value=progress.percent;ui.message.textContent=[step?'Step '+step[1]+' of '+step[2]:'Downloading',progress.percent+'%',speed?speed[1]+' '+speed[2]:'',eta?eta[0]+' left in step':''].filter(Boolean).join('  ·  ')}
+ }
+ if(finished){await inventory();if(screen.startsWith('item/'))draw()}
+ }catch(e){if(view&&active(current))view.message.textContent='Reconnecting to Market…'}
+ finally{checking=false;refreshTask=setTimeout(pollTask,active(current)?800:6000)}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&task.open)task.close()});
 function versions(a){
  let panel=add(page,'div','','package');add(panel,'strong','Installed versions');
  api('versions',{id:a.id}).then(v=>{for(let release of v.versions){if(release.active)a.version=release.version;
@@ -363,7 +423,8 @@ window.onhashchange=()=>{
  scrollTo(0,saved?.y||0)
 };
 document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();q.focus();q.select()}};
-(async()=>{try{apps=await api('catalog');for(let a of apps){a.category=classify(a);(topics[a.category]??=[]).push(a);lookup.set(a.id,a);a.search=[a.name,a.id,a.summary,a.category,...(a.tags||[]),...(Array.isArray(a.ops)?a.ops:[]),...(a.github||[])].join(' ').toLowerCase()}draw();await inventory()}catch(e){toast(e.message)}})();
+(async()=>{try{apps=await api('catalog');for(let a of apps){a.category=classify(a);(topics[a.category]??=[]).push(a);lookup.set(a.id,a);a.search=[a.name,a.id,a.summary,a.category,...(a.tags||[]),...(Array.isArray(a.ops)?a.ops:[]),...(a.github||[])].join(' ').toLowerCase()}draw();pollTask();await inventory()}catch(e){toast(e.message)}})();
+
 
 
 

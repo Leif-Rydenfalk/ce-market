@@ -2,6 +2,77 @@ use super::*;
 use std::io::Write;
 use std::sync::Mutex;
 static TRANSACTION: Mutex<()> = Mutex::new(());
+static JOB: Mutex<Option<Value>> = Mutex::new(None);
+pub fn job() -> Value {
+    JOB.lock().unwrap().clone().unwrap_or(Value::Null)
+}
+pub fn cancel(data: &Value) -> Result<Value, String> {
+    let mut j = JOB.lock().unwrap();
+    let v = j
+        .as_mut()
+        .filter(|v| {
+            v["ticket"] == data["ticket"] && v["id"] == data["id"] && v["state"] == "running"
+        })
+        .ok_or("Task no longer running")?;
+    v["state"] = json!("cancelling");
+    Ok(v.clone())
+}
+fn cancelled() -> bool {
+    job()["state"] == "cancelling"
+}
+pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
+    if !node.is_empty() && node != local_name() {
+        return Err("Package changes are local only".into());
+    }
+    if a["kind"] != "flatpak"
+        || !valid(text(a, "key"))
+        || !matches!(op, "install" | "update" | "uninstall")
+    {
+        return Err("Unsupported package transaction".into());
+    }
+    let ticket = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .to_string();
+    let initial = json!({"ticket":ticket,"id":a["id"],"op":op,"name":a["name"],"state":"running"});
+    {
+        let mut guard = JOB.lock().unwrap();
+        if guard
+            .as_ref()
+            .is_some_and(|v| matches!(text(v, "state"), "running" | "cancelling"))
+        {
+            return Err("A package change is in progress. Open Downloads to manage it.".into());
+        }
+        *guard = Some(initial.clone())
+    }
+    let package = a.clone();
+    let verb = op.to_owned();
+    thread::spawn(move || {
+        let result = if verb == "install" {
+            install_package(&package)
+        } else {
+            perform(&package, &verb)
+        };
+        if let Some(v) = JOB.lock().unwrap().as_mut() {
+            match result {
+                Ok(msg) => {
+                    v["state"] = json!("done");
+                    v["result"] = json!(msg)
+                }
+                Err(err) => {
+                    v["state"] = json!(if err == "Cancelled" {
+                        "cancelled"
+                    } else {
+                        "error"
+                    });
+                    v["result"] = json!(err)
+                }
+            }
+        }
+    });
+    Ok(initial)
+}
 fn record(key: &str) -> PathBuf {
     PathBuf::from(env::var_os("HOME").unwrap_or_default())
         .join(".local/state/ce-store")
@@ -70,8 +141,9 @@ pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
         )
     })?;
     let runtime = size(&meta, "Runtime:");
-    let extra = if !runtime.is_empty() && run("flatpak", &["info", &runtime]).is_err() {
-        run("flatpak", &["remote-info", "flathub", &runtime])
+    let extra = if !runtime.is_empty() && run("flatpak", &["info", "--user", &runtime]).is_err() {
+        run("flatpak", &["remote-info", "--user", "flathub", &runtime])
+            .or_else(|_| run("flatpak", &["remote-info", "--system", "flathub", &runtime]))
             .map(|r| size(&r, "Download:"))
             .unwrap_or_default()
     } else {
@@ -110,14 +182,35 @@ pub fn perform(a: &Value, verb: &str) -> Result<String, String> {
     writeln!(log, "$ flatpak {}", args.join(" ")).map_err(|e| e.to_string())?;
     let stdout = log.try_clone().map_err(|e| e.to_string())?;
     let stderr = log.try_clone().map_err(|e| e.to_string())?;
-    let done = Command::new("flatpak")
+    if cancelled() {
+        return Err("Cancelled".into());
+    }
+    let mut child = Command::new("flatpak")
         .args(&args)
-        .env("LC_ALL", "C")
+        .env("LC_ALL", "C.UTF-8")
         .stdin(Stdio::null())
         .stdout(stdout)
         .stderr(stderr)
-        .status()
+        .spawn()
         .map_err(|e| e.to_string())?;
+    let mut stopping = false;
+    let done = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if !stopping && cancelled() {
+            // Interrupt only the child owned by this transaction. Let Flatpak unwind.
+            Command::new("/bin/kill")
+                .args(["-INT", &child.id().to_string()])
+                .status()
+                .map_err(|e| e.to_string())?;
+            stopping = true;
+        }
+        thread::sleep(Duration::from_millis(180));
+    };
+    if !done.success() && stopping {
+        return Err("Cancelled".into());
+    }
     if !done.success() {
         return Err(fs::read_to_string(path)
             .unwrap_or_default()

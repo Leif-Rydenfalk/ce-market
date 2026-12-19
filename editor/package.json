@@ -1,0 +1,54 @@
+{
+  "name": "market-tools",
+  "publisher": "ce-net",
+  "displayName": "Market tools",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.86.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ceMarket.ask",
+        "title": "Ask locally",
+        "category": "Market"
+      },
+      {
+        "command": "ceMarket.draft",
+        "title": "Draft at cursor",
+        "category": "Market"
+      },
+      {
+        "command": "ceMarket.find",
+        "title": "Find apps and cells",
+        "category": "Market"
+      },
+      {
+        "command": "ceMarket.tasks",
+        "title": "View agent tasks",
+        "category": "Market"
+      },
+      {
+        "command": "ceMarket.terminal",
+        "title": "Project terminal",
+        "category": "Market"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "ceMarket.ask",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m"
+      }
+    ]
+  }
+}

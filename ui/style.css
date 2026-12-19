@@ -76,3 +76,15 @@ details{margin:22px 0}summary{cursor:pointer;color:#395746;font-weight:600}detai
 #transaction pre{max-height:220px;overflow:auto;white-space:pre-wrap}
 #transaction progress{width:100%;margin:14px 0;accent-color:#29745b}
 #transaction p{overflow-wrap:anywhere}
+#transaction{position:fixed;inset:auto 22px 22px auto;width:min(405px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 42px);overflow:auto;background:white;border:1px solid #d9ded8;box-shadow:0 8px 40px #21312822,0 2px 6px #2131280d;z-index:20;padding:19px 20px;border-radius:18px}
+#transaction .taskHead,.taskActions{display:flex;gap:12px;align-items:center}
+.taskHead>div:nth-child(2){flex:1;min-width:0}.taskHead strong{display:block;font-size:16px;overflow-wrap:anywhere}.taskHead .icon{width:42px;height:42px}
+.taskHead .hide{margin-left:auto;padding:0;width:32px;height:32px;font-size:21px;background:#f1f3f0;border-radius:50%;color:#3b4740;flex-shrink:0}
+#transaction .message{color:#505950;font-size:13px;margin-top:15px;font-variant-numeric:tabular-nums}
+#transaction progress{height:9px;display:block;margin:10px 0 0;width:100%;border-radius:20px;overflow:hidden}
+#transaction progress[hidden]{display:none}progress::-webkit-progress-bar{background:#e8ede8}progress::-webkit-progress-value{background:#238158;border-radius:18px;transition:width .45s ease}
+#transaction details{margin:16px 0;font-size:12px}#transaction summary{font-weight:550}
+#transaction pre{font-size:11px;max-height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#19211e;color:#e9f3ec;border-radius:10px}
+.taskActions{justify-content:flex-end;border-top:1px solid var(--line);padding-top:14px;font-size:13px}.danger{background:#ffefed;color:#962f29}
+header .activity{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#e4f3e9;color:#165237}
+@media(max-width:680px){#transaction{bottom:12px;right:12px}header .activity{position:fixed;right:12px;bottom:15px;box-shadow:0 2px 11px #0001}}

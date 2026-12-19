@@ -77,6 +77,13 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
         .output()
         .map_err(|e| format!("{program}: {e}"))?;
     if !out.status.success() {
+        if program == "app-control" {
+            if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+                if let Some(e) = v["error"].as_str() {
+                    return Err(e.chars().take(200).collect());
+                }
+            }
+        }
         return Err(String::from_utf8_lossy(&out.stderr)
             .lines()
             .last()
@@ -691,7 +698,12 @@ fn route(
         "/estimate" | "/progress" | "/terminal" => {
             handling::details(resolve(apps, id)?, &url[1..])?
         }
-        "/open" | "/install" | "/uninstall" | "/update" => {
+        "/job" => handling::job(),
+        "/cancel" => handling::cancel(&data)?,
+        "/install" | "/uninstall" | "/update" => {
+            handling::start(resolve(apps, id)?, &url[1..], text(&data, "node"))?
+        }
+        "/open" => {
             json!({"result":act(apps,&url[1..],id,text(&data,"node"))?.chars().take(2500).collect::<String>()})
         }
         "/reviews" | "/post" if apps.contains_key(id) => feedback(&data, url == "/post")?,
