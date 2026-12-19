@@ -8,6 +8,7 @@ mod health;
 mod preview;
 mod remote;
 mod recipes;
+mod workshop;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -156,7 +157,7 @@ fn inventory(apps: &Apps) -> Value {
     };
     for (id, a) in apps {
         let native = text(a, "native");
-        if !native.is_empty() && installed(native)
+        if a["kind"]=="craft" && workshop::installed(a) || !native.is_empty() && installed(native)
             || a["kind"] == "system" && installed(system_bin(text(a, "key")))
         {
             record(id.clone(), &host);
@@ -186,7 +187,7 @@ fn inventory(apps: &Apps) -> Value {
     let mut missed = vec![];
     let by_cap = apps
         .keys()
-        .filter(|id| id.starts_with("flatpak:"))
+        .filter(|id| id.starts_with("flatpak:")||id.starts_with("craft:"))
         .map(|id| (control_name(id), id))
         .collect::<BTreeMap<_, _>>();
     for node in nodes
@@ -302,6 +303,7 @@ fn open_local(a: &Value) -> Result<String, String> {
         },
         "game" => games::launch(key),
         "site" => spawn("ce-net-browser", &[&format!("ce://site/{key}")]),
+        "craft" if workshop::installed(a) => spawn("/usr/local/bin/ce-store",&["contain",text(a,"id")]),
         "web" | "craft" => spawn("xdg-open", &[text(a, "url")]),
         "flatpak" => run("app-control", &["open", &control_name(text(a, "id"))]),
         "app" => spawn("ce", &["app", "run", key]),
@@ -336,10 +338,13 @@ fn act(apps: &Apps, op: &str, target: &str, node: &str) -> Result<String, String
     }
     if matches!(op, "install" | "uninstall" | "update") && !node.is_empty() && node != local_name()
     {
-        if op=="install" && kind=="flatpak" {
+        if op=="install" && matches!(kind,"flatpak"|"craft") {
             return remote::send(&json!({"action":"install","node":node,"id":a["id"]})).map(|v|v.to_string());
         }
         return Err("This action requires a separate destination capability.".into());
+    }
+    if kind=="craft" && matches!(op,"install"|"uninstall") {
+        return workshop::run_job(a,op)
     }
     if matches!(op, "uninstall" | "update") {
         return handling::perform(a, op);
@@ -356,7 +361,7 @@ fn act(apps: &Apps, op: &str, target: &str, node: &str) -> Result<String, String
     if kind == "repo" {
         return Err("Source listing only. No published adapter.".into());
     }
-    if kind=="flatpak" && op=="open" && remote::node(node) {
+    if matches!(kind,"flatpak"|"craft") && op=="open" && remote::node(node) {
         // app-control verifies the separate launch grant at the destination.
         return run("app-control", &["open", &control_name(text(a,"id")), "--on", node]);
     }
@@ -393,7 +398,7 @@ fn act(apps: &Apps, op: &str, target: &str, node: &str) -> Result<String, String
                 "Remote schema inspection is unavailable. Use ce-store call with --on.".into(),
             );
         }
-        let name = if kind == "flatpak" {
+        let name = if matches!(kind,"flatpak"|"craft") {
             control_name(text(a, "id"))
         } else {
             key.into()
@@ -459,7 +464,6 @@ fn declaration(a: &Value) -> Value {
         "open":["/usr/local/bin/ce-store","contain",id],"close":["/usr/bin/false"],"market_id":id})
 }
 fn bind(a: &Value) -> Result<String, String> {
-    let id = text(a, "id");
     let key = text(a, "key");
     if a["kind"] != "flatpak" || !valid(key) {
         return Err("Expected a Flatpak application".into());
@@ -468,6 +472,10 @@ fn bind(a: &Value) -> Result<String, String> {
     if reference != format!("app/{key}/{}/stable", env::consts::ARCH) {
         return Err("Installed reference did not match".into());
     }
+    register_action(a,&reference)
+}
+fn register_action(a:&Value, reference:&str)->Result<String,String>{
+    let id=text(a,"id");
     let dir = PathBuf::from(env::var_os("HOME").ok_or("Missing home directory")?)
         .join(".config/app-control/apps");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -726,13 +734,14 @@ fn route(
         }
         "/diagnose" => diagnosis::explain(&data)?,
         "/auto-help" => diagnosis::settings(&data)?,
+        "/copilot" => recipes::chat(resolve(apps,id)?,text(&data,"question"))?,
         "/assist" => assistant::help(apps, &data)?,
         "/estimate" | "/progress" | "/terminal" => {
             handling::details(resolve(apps, id)?, &url[1..])?
         }
         "/job" => handling::job(),
         "/cancel" => handling::cancel(&data)?,
-        "/install" | "/uninstall" | "/update" => {
+        "/install" | "/uninstall" | "/update" | "/edit" => {
             handling::start(resolve(apps, id)?, &url[1..], text(&data, "node"))?
         }
         "/open" => {
@@ -799,6 +808,7 @@ fn main() {
     let mut apps: Apps =
         serde_json::from_value(read(&root().join("catalog.json"))).unwrap_or_default();
     add_sites(&mut apps);
+    workshop::enrich(&mut apps);
     match op {
  "serve"=>serve(apps),
  "capture"=>if let Err(e)=preview::scrape(&apps,target){eprintln!("{e}");std::process::exit(1)},

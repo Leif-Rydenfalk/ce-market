@@ -12,7 +12,8 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": false
+      "supported": "limited",
+      "description": "Local questions are available. Project terminals require workspace trust."
     }
   },
   "contributes": {

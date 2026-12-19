@@ -18,7 +18,7 @@ const toggleLabel=add(helper,'label','','autoHelp'),automatic=add(toggleLabel,'i
 automatic.type='checkbox';automatic.disabled=true;add(toggleLabel,'span','Explain errors automatically');
 add(helper,'p','Local model · Up to 6 help requests per 10 minutes. Automatic help uses error categories only.','fine');
 btn(helper,'See service health',()=>{helper.close();location.hash='Resources'},'link');
-const context=add(helper,'strong','Ask about Market'),reply=add(helper,'p','I can explain installation, downloads and access. Advice only.','answer');
+const context=add(helper,'strong','Ask about Market'),reply=add(helper,'p','Open an app page and ask me to install it, open it, or prepare its source in VS Code.','answer');
 const ask=add(helper,'form'),question=add(ask,'textarea');question.placeholder='What do you need help with?';question.maxLength=350;question.required=true;
 const send=add(ask,'button','Ask locally','primary');
 btn(helper,'Clear context',()=>{helpSequence++;question.value='';context.textContent='Ask about Market';reply.textContent='';helpEvent='help';helpCategory='';question.focus()},'link');
@@ -55,7 +55,19 @@ async function explain(event,error){
 ask.onsubmit=async e=>{
  e.preventDefault();const value=question.value.trim();if(!value||send.disabled)return;
  send.disabled=true;const n=++helpSequence;context.textContent='Your question';reply.textContent='Asking the local model…';
- try{const v=await api('diagnose',{event:helpEvent,error:helpCategory,question:value});if(n===helpSequence)presentHelp(v,value)}
+ try{
+ const selected=screen.startsWith('item/')?pick(decodeURIComponent(screen.slice(5))):null;
+ const candidates=apps.filter(a=>a.name?.length>=3&&value.toLowerCase().includes(a.name.toLowerCase())&&commandIntent(value,a));
+ const subject=candidates.length===1?candidates[0]:selected;
+ if(candidates.length>1&&!candidates.includes(selected)){reply.textContent='Several listings match. Open the app page you want, then ask again.';return}
+ if(!subject&&commandIntent(value,null)){reply.textContent='Choose an app page or use its full name, such as “install PhotoCraft”.';return}
+ if(subject){
+   const selected=subject;
+   const answer=await talk(selected,value);
+   if(n===helpSequence){context.textContent=selected.name;reply.textContent=answer;question.value=''}
+   return
+ }
+ const v=await api('diagnose',{event:helpEvent,error:helpCategory,question:value});if(n===helpSequence)presentHelp(v,value)}
  catch(e){reply.textContent=e.message}
  finally{send.disabled=false}
 };
@@ -409,11 +421,13 @@ async function recipes(a){
 }
 function actions(parent,a){
  let hosts=where(a),local=hosts.includes(devices.local),buttons=add(parent,'div','','actions');
- const openable=hosts.length||['web','craft'].includes(a.kind);
+ const openable=hosts.length||a.kind==='web'||(a.kind==='craft'&&!a.nativeBytes);
  let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',n).value=n;chooser.value=local?devices.local:hosts[0]}
- if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
- if(!local&&a.kind==='flatpak')btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
- if(a.kind==='flatpak')btn(buttons,'Install on device',()=>deploy(a));
+ if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'&&!local?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
+ if(!local&&installable(a))btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
+ if(a.nativeBytes&&local)btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
+ if(editable(a))btn(buttons,'Edit in VS Code',()=>transaction(a,'edit'));
+ if(installable(a))btn(buttons,'Install on device',()=>deploy(a));
  if(a.kind==='flatpak'&&devices.managed?.includes(a.id)){
    btn(buttons,'Update',()=>transaction(a,'update'));
    btn(buttons,'Uninstall',()=>transaction(a,'uninstall'));
@@ -472,7 +486,7 @@ const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper
 activity.hidden=true;
 let current=null,view=null,checking=false,submitting=false,refreshTask;
 const active=j=>j&&['running','cancelling'].includes(j.state);
-const verbs={install:'Install',update:'Update',uninstall:'Uninstall'};
+const verbs={edit:'Prepare source',install:'Install',update:'Update',uninstall:'Uninstall'};
 function makeTask(a,op){
  task.replaceChildren();let head=add(task,'div','','taskHead');icon(head,a);
  let col=add(head,'div');add(col,'strong',a.name);let status=add(col,'p',verbs[op]+' on this device','fine');
@@ -489,10 +503,10 @@ async function transaction(a,op){
  if(current){localStorage.setItem('finished',current.ticket);current=null;activity.hidden=true}
  const ui=makeTask(a,op);view=ui;
  if(!task.open)task.show();
- if(op==='install'){
-   submitting=true;ui.message.textContent='Starting install…';btn(ui.row,'Hide',()=>task.close());
+ if(op==='install'||op==='edit'){
+   submitting=true;ui.message.textContent=op==='edit'?'Preparing source…':'Starting install…';btn(ui.row,'Hide',()=>task.close());
    try{
-     const j=await api('install',{id:a.id});view=null;renderTask(j)
+     const j=await api(op,{id:a.id});view=null;renderTask(j);if(automatic.checked)coachTask(a,j)
    }catch(e){
      ui.message.textContent=e.message;ui.row.replaceChildren();btn(ui.row,'Dismiss',()=>task.close());btn(ui.row,'Try again',()=>transaction(a,op),'primary')
    }finally{submitting=false;pollTask()}
@@ -504,7 +518,7 @@ async function transaction(a,op){
  const v=op==='uninstall'?{reference:a.plan?.reference||a.key}:await (a.estimate||api('estimate',{id:a.id}));
  if(view!==ui)return;
  ui.message.textContent=op==='uninstall'?'Remove this installation and keep your app data. Copies on other devices stay in place.':'Download · '+(v.download||'Unknown')+(v.runtime?' + '+v.runtime+' runtime':'')+'. Graphics drivers and language packs can add to the total.';
- ui.log.textContent='$ flatpak '+op+' --user --assumeyes '+(op==='install'?'flathub ':'')+v.reference;
+ ui.log.textContent=a.nativeBytes?'Archive the installed release. Projects and app data are kept.':'$ flatpak '+op+' --user --assumeyes '+(op==='install'?'flathub ':'')+v.reference;
  let start=btn(ui.row,verbs[op],async()=>{
  start.disabled=true;submitting=true;
  ui.message.textContent='Starting '+verbs[op].toLowerCase()+'…';
@@ -515,9 +529,21 @@ async function transaction(a,op){
  },op==='uninstall'?'danger':'primary')
  }catch(e){ui.message.textContent=e.message}
 }
+async function coachTask(a,j){
+ if(a.kind==='pkg'||!['install','edit'].includes(j.op))return;
+ try{
+ const q=j.op==='edit'?'I requested an editable source checkout. In one short sentence explain what to inspect first in this project. Do not claim any task succeeded.':'I requested installation. Suggest the first useful thing to do in this app in one short sentence. Do not claim installation succeeded.';
+ const result=await api('copilot',{id:a.id,question:q});
+ if(current?.ticket===j.ticket&&['cancelled','error'].includes(current.state))return;
+ remember(a,'Pi · local',result.answer);
+ if(current?.ticket===j.ticket&&view){
+ const hint=add(task,'div','','advice');add(hint,'strong','Pi · '+a.name);add(hint,'p',result.answer)
+ }
+ }catch{}
+}
 function renderTask(j){
  let fresh=current?.ticket!==j.ticket||!view,changed=current?.state!==j.state;
- if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for Flatpak…'}
+ if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for the worker…';view.details.open=j.op==='edit'||!!pick(j.id)?.nativeBytes}
  if(j.advice&&j.advice.state!=='off'&&(fresh||!current?.advice)){
    presentHelp(j.advice,j.name+' · '+verbs[j.op],j.op);
    const advice=add(task,'div','','advice');add(advice,'strong',j.advice.answer?'Local guidance':'Suggested check');add(advice,'p',j.advice.answer||j.advice.hint);
@@ -526,10 +552,10 @@ function renderTask(j){
  current=j;activity.hidden=false;
  let {row,status,message,log,bar}=view;
  let running=active(j);
- const label={running:{install:'Installing',update:'Updating',uninstall:'Removing'}[j.op],cancelling:'Cancelling…',cancelled:'Cancelled',error:'Couldn’t finish',done:{install:'Installed',update:'Updated',uninstall:'Uninstalled'}[j.op]}[j.state];
+ const label={running:{edit:'Preparing source',install:'Installing',update:'Updating',uninstall:'Removing'}[j.op],cancelling:'Cancelling…',cancelled:'Cancelled',error:'Couldn’t finish',done:{edit:'Source ready',install:'Installed',update:'Updated',uninstall:'Uninstalled'}[j.op]}[j.state];
  activity.textContent=label+' · '+j.name;
  if(fresh||changed){
- status.textContent=label;message.textContent=running?'Preparing packages…':(j.state==='error'?j.result:j.state==='cancelled'?'Stopped. You can try again at any time.':j.op==='uninstall'?'Saved data was kept.':'Finished on this device.');
+ status.textContent=label;message.textContent=running?(j.op==='edit'?'Preparing your workspace…':'Preparing packages…'):(j.state==='error'?j.result:j.state==='cancelled'?'Stopped. You can try again at any time.':j.op==='uninstall'?'Saved data was kept.':j.op==='edit'?j.result:'Finished on this device.');
  bar.hidden=!running;bar.removeAttribute('value');row.replaceChildren();
  if(running){
  btn(row,'Hide',()=>task.close());
@@ -537,12 +563,12 @@ function renderTask(j){
  let cancel=btn(row,'Cancel download',async()=>{
  cancel.disabled=true;try{const v=await api('cancel',{id:j.id,ticket:j.ticket});renderTask(v)}catch(e){message.textContent=e.message;cancel.disabled=false}
  },'danger');
- if(j.op==='uninstall')cancel.textContent='Cancel removal';
+ if(j.op==='uninstall')cancel.textContent='Cancel removal';if(j.op==='edit')cancel.textContent='Cancel checkout';
  }
  }else{
  btn(row,'Dismiss',()=>{localStorage.setItem('finished',j.ticket);task.close();activity.hidden=true;current=null;view=null});
  if(j.state!=='done'&&pick(j.id))btn(row,'Try again',()=>transaction(pick(j.id),j.op),'primary');
- if(j.state==='done'&&j.op!=='uninstall'&&pick(j.id))btn(row,'Open',e=>launch(pick(j.id),'open',e.currentTarget),'primary');
+ if(j.state==='done'&&j.op==='install'&&pick(j.id))btn(row,'Open',e=>launch(pick(j.id),'open',e.currentTarget),'primary');
  }
  if(!view.details.querySelector('button'))btn(view.details,'Open terminal',()=>api('terminal',{id:j.id}).catch(e=>toast(e.message)));
  }
@@ -558,8 +584,9 @@ async function pollTask(){
  if(!active(j)&&current?.ticket===j.ticket&&!active(current)&&(!j.advice||current.advice))return;
  const finished=active(current)&&!active(j);
  renderTask(j);
- if(finished)inventory().then(()=>{
-   if(pick(j.id)&&screen.startsWith('item/')&&decodeURIComponent(screen.slice(5))===j.id){
+ if(finished&&pick(j.id))remember(pick(j.id),'Market',j.state==='done'?j.result:j.state==='cancelled'?'Cancelled.':j.result||j.state);
+ if(finished&&j.op!=='edit')inventory().then(()=>{
+   if(pick(j.id)?.kind==='flatpak'&&screen.startsWith('item/')&&decodeURIComponent(screen.slice(5))===j.id){
      const old=$('.lead + .package');
      if(old){const updated=packageInfo(pick(j.id));old.replaceWith(updated)}
    }
@@ -584,21 +611,107 @@ function versions(a){
  if(!release.active)btn(row,'Make default',()=>api('select',{id:a.id,version:release.version}).then(draw).catch(e=>toast(e.message)))
  }}).catch(e=>add(panel,'p',e.message,'fine'))
 }
+function commandIntent(input,a){
+ let s=input.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ').replace(/^(?:please,? |(?:could|can|would|will) you (?:please )?|i want you to |help me )+/,'').replace(/(?:,? (?:please|for me|now|on this (?:device|computer|machine)|using ai))+$/,'');
+ // Match a whole target after the verb, never the verb or a fragment of another listing.
+ if(a)for(const label of [a.name,a.key]){
+   if(!label)continue;
+   const name=label.toLowerCase(),i=s.lastIndexOf(' '+name);
+   if(i<0)continue;
+   const rest=s.slice(i+1+name.length);
+   if(rest&&!rest.startsWith(' '))continue;
+   s=s.slice(0,i)+' it'+rest;break
+ }
+ s=s.replace(/^get (it|this app|this) installed$/,'install $1').replace(/^(?:set|setup) (it|this app|this) up$/,'install $1').replace(/^(?:clone|download|get) (?:the )?(?:source ?code|source|repo) (?:of|for) it$/,'download the source');
+ if(/^(?:install|instal|isntall|download and install|setup|set up)(?: (?:it|this|this app|the app|this application|it locally|it here))?$/.test(s))return 'install';
+ if(/^(?:download|clone|get) (?:the |its )?(?:source ?code|source|repo)(?: and|,)? (?:open|edit)(?: it)? (?:in|with) (?:vs ?code|visual studio code)$/.test(s))return 'edit';
+ if(/^(?:open|launch|start)(?: (?:it|this|this app|the app))?$/.test(s))return 'open';
+ if(/^(?:(?:open|edit|clone|download|get|show)(?: (?:it|this|this app|the app|the source|source|source code|the source code|its source code|the project|the repo))? (?:in|with) (?:vs ?code|visual studio code)|(?:clone|download|get|edit|open|show) (?:the |its )?(?:source|source code|repository|repo)|edit it|edit|vs ?code)$/.test(s))return 'edit';
+ if(/^(?:cancel|stop)(?: (?:it|download|the download|installation|the installation))?$/.test(s))return 'cancel';
+ if(/^(?:show|open)(?: me)?(?: the| its)? terminal$/.test(s))return 'terminal';
+ if(/^(?:show|open)(?: the)? (?:log|progress|download)$/.test(s))return 'progress';
+ return ''
+}
+function messages(a){
+ try{return JSON.parse(localStorage.getItem('conversation:'+a.id)||'[]')}catch{return []}
+}
+function remember(a,role,value){
+ const rows=messages(a);rows.push({role,value});
+ try{localStorage.setItem('conversation:'+a.id,JSON.stringify(rows.slice(-24)))}catch{}
+ for(const list of document.querySelectorAll('.conversation'))if(list.dataset.id===a.id)renderChat(list,a)
+}
+function renderChat(list,a){
+ list.replaceChildren();
+ for(const r of messages(a)){
+ let item=add(list,'div','',r.role==='You'?'utterance mine':'utterance');add(item,'small',r.role);add(item,'p',r.value)
+ }
+ list.scrollTop=list.scrollHeight
+}
+async function talk(a,value){
+ const op=commandIntent(value,a);
+ remember(a,'You',value);
+ let response;
+ try{
+ if(['cancel','progress','terminal'].includes(op)){
+   if(!current||current.id!==a.id)response='No active task for '+a.name+'.';
+   else if(op==='terminal'){await api('terminal',{id:a.id});response='Requested the task log in Terminal.'}
+   else if(op==='cancel'&&current.state==='running'){
+     renderTask(await api('cancel',{id:a.id,ticket:current.ticket}));response='Cancellation requested.'
+   }else{
+     if(helper.open)helper.close();if(!task.open)task.show();view.details.open=true;response='Showing the task log.'
+   }
+ }else if(op==='open'){
+   if(a.kind==='pkg'||a.kind==='repo')response='Choose a published app under Install options, or ask me to open the source in VS Code.';
+   else{const result=await api('open',{id:a.id});response=result.result||'Launch requested.'}
+ }else if(op==='install'||op==='edit'){
+   let jobApp=a;
+   if(op==='install'&&['repo','pkg'].includes(a.kind)){
+     const r=await api('recipe',{id:a.id});
+     jobApp=r.mode==='source'&&r.ids.length===1?pick(r.ids[0]):null
+   }
+   if(!jobApp)response='I couldn’t confirm a unique desktop package. Inspect the suggestions or open the source in VS Code.';
+   else if(op==='edit'&&(!editable(jobApp)))response='This listing needs one linked public source repository before I can open it in VS Code.';
+   else if(op==='install'&&where(jobApp).includes(devices.local))response=jobApp.name+' is already installed here. Say “open it” to launch.';
+   else if(op==='install'&&!installable(jobApp))response='No verified native package is linked yet.'+(editable(jobApp)?' I can prepare the source in VS Code.':'');
+   else if(submitting||active(current)){if(helper.open)helper.close();if(!task.open)task.show();response='Another task is running. You can watch or cancel it in Downloads.'}
+   else{
+     await transaction(jobApp,op);
+     response=current?.id===jobApp.id?(op==='edit'?'Preparing a local checkout for VS Code.':'Installing '+jobApp.name+'.')+' Follow the live log in Downloads.':view?.message.textContent||'Task not started.'
+   }
+ }else if(a.kind==='pkg'){
+   const result=await api('assist',{mode:'ask',id:a.id,question:value});remember(a,'Local AI',result.answer);return result.answer
+ }else{
+   const result=await api('copilot',{id:a.id,question:value});
+   remember(a,'Pi · local',result.answer);return result.answer
+ }
+ }catch(e){response=e.message}
+ remember(a,'Market',response);return response
+}
+const installable=a=>a.kind==='flatpak'||!!a.nativeBytes;
+const editable=a=>a.kind!=='pkg'&&a.github?.length===1;
+function conversation(box,a){
+ const list=add(box,'div','','conversation');list.dataset.id=a.id;list.setAttribute('aria-live','polite');renderChat(list,a);
+ const form=add(box,'form'),input=add(form,'input');input.placeholder='Install it, open in VS Code, or ask a question…';input.maxLength=500;input.required=true;
+ const send=add(form,'button','Ask locally'),state=add(box,'small','','fine');
+ form.onsubmit=async e=>{
+   e.preventDefault();let value=input.value.trim();if(!value||send.disabled)return;
+   input.value='';send.disabled=true;state.textContent=commandIntent(value,a)?'Checking the app…':'Pi is thinking locally…';
+   try{await talk(a,value)}finally{send.disabled=false;state.textContent='';input.focus()}
+ }
+}
 function guide(a,ready){
- let box=add(page,'div','','package'),top=add(box,'div','','row');add(top,'strong','App guide');
+ let box=add(page,'div','','package'),top=add(box,'div','','row');add(top,'strong',a.kind==='pkg'?'App guide':'Pi · '+a.name);
  const toggle=btn(top,'',()=>{localStorage.setItem('guides',enabled()?'off':'on');draw()});
  function enabled(){return localStorage.getItem('guides')!=='off'}
  toggle.textContent=enabled()?'Turn off':'Enable local AI';
- if(!enabled())return;
+ if(!enabled()){conversation(box,a);return}
  let copy=add(box,'p','Checking saved guides…'),tags=add(box,'div','','row'),status=add(box,'small','','fine');
  const start=setTimeout(async()=>{await ready;if(!box.isConnected)return;
  try{let v=await api('assist',{mode:'guide',id:a.id});copy.textContent=v.guide.summary+' '+v.guide.first_step;
  status.textContent='AI-generated   ·   '+v.source;for(let tag of v.guide.tags)add(tags,'span',tag,'pill');
  a.search+=' '+v.guide.tags.join(' ').toLowerCase()
  }catch(e){copy.textContent=e.message}},650);
- let form=add(box,'form'),input=add(form,'input');input.placeholder='Ask how to use '+a.name+'…';input.maxLength=500;input.required=true;
- let send=add(form,'button','Ask locally'),answer=add(box,'p');
- form.onsubmit=async e=>{e.preventDefault();send.disabled=true;answer.textContent='Thinking…';try{answer.textContent=(await api('assist',{mode:'ask',id:a.id,question:input.value})).answer}catch(e){answer.textContent=e.message}finally{send.disabled=false}}
+ conversation(box,a)
 }
 function detail(a){
  if(!a){add(page,'h1','App unavailable');return}
@@ -607,10 +720,15 @@ function detail(a){
  if(where(a).length)add(text,'div','Installed on '+where(a).join(', '),'installed');
  let controls=add(lead,'div');controls.id='controls';actions(controls,a);
  if(a.kind==='flatpak')packageInfo(a);
+ if(a.nativeBytes){
+   const release=add(page,'div','','release');add(release,'strong',a.version+' · '+Math.ceil(a.nativeBytes/1e6)+' MB');
+   add(release,'span','Linux x86-64 · Signature checked at install · Private display · No network','fine');
+ }
  if(['emberwild','spacegame'].includes(a.key))versions(a);
  if(a.kind==='pkg')add(page,'p',(a.version||'Version unknown')+' · Distribution package','fine');
  const ready=['repo','pkg'].includes(a.kind)?recipes(a):null;
  if(['flatpak','pkg','repo','web','craft','game'].includes(a.kind))guide(a,ready);
+ else{const thread=add(page,'section','','package');add(thread,'strong','Pi · '+a.name);conversation(thread,a)}
  if(a.github?.length){
  const url='/readme/'+a.github[0].replace('/','__')+'.png', preview=add(page,'details');
  preview.hidden=true;add(preview,'summary','GitHub README preview');
@@ -634,7 +752,8 @@ function detail(a){
 }
 function sectionAgent(p,a){
  add(p,'h3','For agents').style.marginTop='22px';
- let lines=['ce-store show '+a.id];if(a.kind==='flatpak')lines.push('ce-store install '+a.id+' --yes');
+ let lines=['ce-store show '+a.id];if(installable(a))lines.push('ce-store install '+a.id+' --yes');
+ if(editable(a))lines.push('app-control market edit --arg id='+a.id);
  if(a.kind==='cell'){lines.push('ce cell ops '+a.key);if(where(a).length)lines.push('ce cell call '+a.key+' <OP> <JSON> --on '+where(a)[0])}
  else if(!['pkg','repo'].includes(a.kind))lines.push('ce-store open '+uri(a));add(p,'pre',lines.join('\n'));
 }

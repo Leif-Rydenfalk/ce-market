@@ -1,0 +1,104 @@
+{
+  "anicraft": {
+    "bytes": 36592790,
+    "file": "anicraft-0.3.0-linux-x86_64.deb",
+    "sha256": "764c5950435a77f84322456edebbba76dd93e274bfce1e05e90a9ce247a28d08",
+    "tag": "v0.3.0"
+  },
+  "cadcraft": {
+    "bytes": 98959398,
+    "file": "cadcraft-0.22.1-linux-x86_64.deb",
+    "sha256": "1c3a0efad21aee1c34815b8d701451ccc146413ccb59727171ec4b1afa394c03",
+    "tag": "v0.22.1"
+  },
+  "craft-anything": {
+    "bytes": 75222834,
+    "file": "craft-anything-0.7.0-linux-x86_64.deb",
+    "sha256": "565658dd814e51b342c93af69190a303e72fe0941de11125b4614a39edeab4a6",
+    "tag": "v0.7.0"
+  },
+  "deckcraft": {
+    "bytes": 112844680,
+    "file": "deckcraft-0.20.0-linux-x86_64.deb",
+    "sha256": "523211d540a89bf9e9750ed08dfe5b00a35a7c33e8b0fba3175d542601be58b7",
+    "tag": "v0.20.0"
+  },
+  "designcraft": {
+    "bytes": 140833028,
+    "file": "designcraft-0.22.0-linux-x86_64.deb",
+    "sha256": "f8f15868641670ca866fa065e2d414d50b9d9c452ddea4ac2a892043c242d4c7",
+    "tag": "v0.22.0"
+  },
+  "effectcraft": {
+    "bytes": 103839392,
+    "file": "effectcraft-0.26.0-linux-x86_64.deb",
+    "sha256": "b14ea7e47d32d7445e0d107373528b619c49bccf3a9715e400b6f5632b5ee0d5",
+    "tag": "v0.26.0"
+  },
+  "figcraft": {
+    "bytes": 146868464,
+    "file": "figcraft-0.21.0-linux-x86_64.deb",
+    "sha256": "76bb02ee1cce4f567167576647b1a2f03fbc29404f4596c18ff30db9db1a24f6",
+    "tag": "v0.21.0"
+  },
+  "filmcraft": {
+    "bytes": 123171272,
+    "file": "filmcraft-0.21.1-linux-x86_64.deb",
+    "sha256": "3644393db48d52ce300378ccbae477dd05d0c939b7503cd63b2c588aba8cba81",
+    "tag": "v0.21.1"
+  },
+  "gridcraft": {
+    "bytes": 64781604,
+    "file": "gridcraft-0.20.0-linux-x86_64.deb",
+    "sha256": "d1ef4643993a770c53bb9b884550dd991c79ba7e8f41174750b8769c6c062958",
+    "tag": "v0.20.0"
+  },
+  "lightcraft": {
+    "bytes": 163195062,
+    "file": "lightcraft-0.23.0-linux-x86_64.deb",
+    "sha256": "575d446fdb6901d8e2adc28fb3f14ccce2f277ce2ce6f70b307b816d3e16f1e7",
+    "tag": "v0.23.0"
+  },
+  "materialcraft": {
+    "bytes": 89919198,
+    "file": "materialcraft-0.5.0-linux-x86_64.deb",
+    "sha256": "86ca2e9a3d1e040ed791ee696b4a3a332cb8c5592ad7310156691941a4e53d22",
+    "tag": "v0.5.0"
+  },
+  "pdfcraft": {
+    "bytes": 164427498,
+    "file": "pdfcraft-0.23.2-linux-x86_64.deb",
+    "sha256": "a3bb94c645d0fa77fc948dacf21199bdd3fd9812f0d506268a97507635e344f8",
+    "tag": "v0.23.2"
+  },
+  "photocraft": {
+    "bytes": 211910114,
+    "file": "photocraft-0.24.6-linux-x86_64.deb",
+    "sha256": "56588294050866c4918ef84c8b50f19002ee9f34f5e8e85d787da04f6b72e1c2",
+    "tag": "v0.24.6"
+  },
+  "soundcraft": {
+    "bytes": 30326376,
+    "file": "soundcraft-0.21.0-linux-x86_64.deb",
+    "sha256": "8e568993a46d357abe7f943f8584d239484828f070eb2dbc6ebc2f1d9f6c750e",
+    "tag": "v0.21.0"
+  },
+  "texturecraft": {
+    "bytes": 72881054,
+    "file": "texturecraft-0.7.4-linux-x86_64.deb",
+    "sha256": "88fbae93d45e94eb7844858d60e4061cbb8d5c1255bacba45a2237b0fb3a8127",
+    "tag": "v0.7.4"
+  },
+  "vectorcraft": {
+    "bytes": 289289546,
+    "file": "vectorcraft-0.26.0-linux-x86_64.deb",
+    "sha256": "abcbbea108874d4fc34b8d4523bde3cdced0f2d8215ea50a824e70455da66513",
+    "tag": "v0.26.0"
+  },
+  "wordcraft": {
+    "bytes": 176692880,
+    "file": "wordcraft-0.21.0-linux-x86_64.deb",
+    "sha256": "139cc656e75fb1a4c945dece297877d0c24c09138f58e58a0431965ff4b7b356",
+    "tag": "v0.21.0"
+  }
+}

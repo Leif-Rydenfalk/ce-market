@@ -17,7 +17,7 @@ pub fn cancel(data: &Value) -> Result<Value, String> {
     v["state"] = json!("cancelling");
     Ok(v.clone())
 }
-fn cancelled() -> bool {
+pub fn cancelled() -> bool {
     job()["state"] == "cancelling"
 }
 pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
@@ -27,9 +27,15 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
     start_for(a, op, "")
 }
 pub fn start_for(a: &Value, op: &str, owner: &str) -> Result<Value, String> {
-    if a["kind"] != "flatpak"
-        || !valid(text(a, "key"))
-        || !matches!(op, "install" | "update" | "uninstall")
+    let edit = op == "edit" && a["github"].as_array().is_some_and(|v| v.len() == 1);
+    let native = a["kind"] == "craft"
+        && a["nativeBytes"].is_number()
+        && matches!(op, "install" | "uninstall");
+    if !(edit
+        || native
+        || (a["kind"] == "flatpak"
+            && valid(text(a, "key"))
+            && matches!(op, "install" | "update" | "uninstall")))
     {
         return Err("Unsupported package transaction".into());
     }
@@ -52,7 +58,9 @@ pub fn start_for(a: &Value, op: &str, owner: &str) -> Result<Value, String> {
     let package = a.clone();
     let verb = op.to_owned();
     thread::spawn(move || {
-        let result = if verb == "install" {
+        let result = if edit || native {
+            workshop::run_job(&package, &verb)
+        } else if verb == "install" {
             install_package(&package)
         } else {
             perform(&package, &verb)
@@ -94,7 +102,7 @@ pub fn start_for(a: &Value, op: &str, owner: &str) -> Result<Value, String> {
     });
     Ok(initial)
 }
-fn record(key: &str) -> PathBuf {
+pub fn record(key: &str) -> PathBuf {
     PathBuf::from(env::var_os("HOME").unwrap_or_default())
         .join(".local/state/ce-store")
         .join(format!("{key}.log"))
@@ -111,10 +119,19 @@ fn size(meta: &str, field: &str) -> String {
 }
 pub fn details(a: &Value, verb: &str) -> Result<Value, String> {
     let key = text(a, "key");
-    if !valid(key) || a["kind"] != "flatpak" {
+    let current = job();
+    let custom = a["kind"] == "craft" || (current["id"] == a["id"] && current["op"] == "edit");
+    if custom && verb == "estimate" {
+        return Err("See the release size on this app".into());
+    }
+    if !custom && (!valid(key) || a["kind"] != "flatpak") {
         return Err("A container adapter is required".into());
     }
-    let log = record(key);
+    let log = if custom {
+        record(&control_name(text(a, "id")))
+    } else {
+        record(key)
+    };
     if verb == "terminal" {
         if !log.is_file() {
             return Err("Start a transaction first".into());
@@ -313,17 +330,21 @@ pub fn perform(a: &Value, verb: &str) -> Result<String, String> {
 }
 pub fn contain(a: &Value) -> Result<String, String> {
     let key = text(a, "key");
-    if a["kind"] != "flatpak" || !valid(key) || run("id", &["-u"])? == "0" {
+    let craft = a["kind"] == "craft" && workshop::installed(a);
+    if (!craft && a["kind"] != "flatpak") || !valid(key) || run("id", &["-u"])? == "0" {
         return Err("Non-root Flatpak required".into());
     }
-    if run(
-        "flatpak",
-        &["info", "--user", "--show-origin", &reference(key)],
-    )? != "flathub"
+    if !craft
+        && run(
+            "flatpak",
+            &["info", "--user", "--show-origin", &reference(key)],
+        )? != "flathub"
     {
         return Err("Missing user installation".into());
     }
-    check_source()?;
+    if !craft {
+        check_source()?
+    }
     let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No desktop runtime")?);
     let socket = format!("market-{}", std::process::id());
     let mut display = Command::new("weston")
@@ -349,6 +370,10 @@ pub fn contain(a: &Value) -> Result<String, String> {
         }
         if !runtime.join(&socket).exists() {
             return Err("Private display unavailable".into());
+        }
+        if craft {
+            workshop::launch(a, &runtime.join(&socket))?;
+            return Ok("Closed".into());
         }
         let s = Command::new("flatpak")
             .env("WAYLAND_DISPLAY", &socket)

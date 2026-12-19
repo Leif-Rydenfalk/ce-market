@@ -150,3 +150,14 @@ aside nav{min-height:0;overflow-y:auto;scrollbar-width:thin}
 .health article p{margin-top:6px;line-height:1.5;max-width:75ch}
 .health summary{margin-top:10px;color:#236443;font-size:13px}
 .signal{padding:4px 10px;border-radius:7px;background:#fff2e4;color:#93430c;font-size:12px}
+.release{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:#eef5f0;border-radius:12px}
+.conversation:empty{display:none}
+.conversation{display:grid;max-height:295px;overflow-y:auto;gap:9px;padding:2px 6px 4px 0}
+.utterance{padding:11px 15px;border-radius:12px;background:#fff;border:1px solid var(--line);max-width:min(90%,80ch);justify-self:start;overflow-wrap:anywhere;white-space:pre-wrap}
+.utterance small{font-weight:600;display:block;font-size:11px;letter-spacing:.04em;color:#206442}
+.utterance:has(small:first-child){line-height:1.55}
+.utterance p{margin-top:3px}
+.utterance.mine{background:#e9f3ee;justify-self:end}
+#controls .actions{max-width:510px}
+.package form button{white-space:nowrap}
+@media(max-width:650px){.package form{flex-direction:column}.package form input{width:100%}}

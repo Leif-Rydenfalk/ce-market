@@ -7,8 +7,12 @@ fn check(data: &Value) -> Result<(&str, &str, &str), String> {
     let id = text(data, "id");
     let op = text(data, "action");
     let ticket = text(data, "ticket");
-    if !id.strip_prefix("flatpak:").is_some_and(valid) {
-        return Err("Select a published Flatpak application".into());
+    if !id
+        .strip_prefix("flatpak:")
+        .or_else(|| id.strip_prefix("craft:"))
+        .is_some_and(valid)
+    {
+        return Err("Select a supported published application".into());
     }
     match op {
         "estimate" | "install" if ticket.is_empty() => (),
@@ -74,10 +78,25 @@ pub fn receive(apps: &Apps, data: &Value) -> Result<Value, String> {
     }
     let a = apps
         .get(id)
-        .filter(|a| a["kind"] == "flatpak" && format!("flatpak:{}", text(a, "key")) == id)
+        .filter(|a| {
+            (a["kind"] == "flatpak" || (a["kind"] == "craft" && a["nativeBytes"].is_number()))
+                && format!("{}:{}", text(a, "kind"), text(a, "key")) == id
+        })
         .ok_or("App unavailable on this device")?;
     let mut out = json!({"id":id,"node":data["destination"]});
-    if matches!(op, "estimate" | "install") {
+    if a["kind"] == "craft" && op == "estimate" {
+        out["download"] = json!(format!(
+            "{} MB",
+            a["nativeBytes"]
+                .as_u64()
+                .unwrap_or_default()
+                .div_ceil(1000000)
+        ));
+        out["reference"] = json!(format!("{} {}", id, text(a, "version")));
+        out["installed"] = json!(workshop::installed(a));
+        return Ok(out);
+    }
+    if a["kind"] == "flatpak" && matches!(op, "estimate" | "install") {
         handling::check_source()?
     }
     if op == "estimate" {
