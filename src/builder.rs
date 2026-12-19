@@ -223,7 +223,7 @@ fn cache_dir(src: &Path, cache: &Path, seeded: bool) -> Result<PathBuf> {
     }
     Ok(root)
 }
-fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool, writable: Option<&Path>) -> Command {
+fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool, writable: Option<&Path>) -> Result<Command> {
     let heavy = !fetch
         && cache.file_name().and_then(|n| n.to_str()) == Some(PHOTO)
         && src == home().join("dev/Market/storytold/photocraft");
@@ -251,6 +251,7 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool, writable: Option<&Pat
         "/usr/bin/bwrap",
     ])
     .args(clean_room().get_args());
+    sandbox::apply(&mut cmd, !fetch)?;
     cmd.args(["--ro-bind"])
         .arg(kit)
         .arg("/kit")
@@ -341,7 +342,7 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool, writable: Option<&Pat
         ]);
     }
     cmd.args(["--manifest-path", "/source/Cargo.toml"]);
-    cmd
+    Ok(cmd)
 }
 pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
     let base = home().join(".local/share/ce-store");
@@ -363,7 +364,7 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
     let ready = work.join(format!("{key}.ready"));
     if !ready.exists() {
         exec(
-            &mut room(&manifest, &cache, &kit, true, None),
+            &mut room(&manifest, &cache, &kit, true, None)?,
             file,
             "cargo fetch --locked · manifest only",
         )?;
@@ -387,7 +388,7 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
         },
     )?;
     let started = std::time::Instant::now();
-    let mut command = room(path, &cache, &kit, false, Some(&persistent));
+    let mut command = room(path, &cache, &kit, false, Some(&persistent))?;
     let jobs = if command.get_args().any(|s| s == "-j1") {
         "1 job"
     } else {
@@ -423,7 +424,7 @@ fn network_only_for_fetch() {
             Path::new("/kit"),
             fetch,
             Some(Path::new("/private")),
-        );
+        ).unwrap();
         let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
         assert_eq!(args.contains(&"--share-net"), fetch);
         assert_eq!(args.contains(&"--overlay"), !fetch);
@@ -462,7 +463,7 @@ fn heavy_profile_requires_project_and_manifest() {
         (&app, "other", false, false),
         (&home().join("dev/Market/other/app"), PHOTO, false, false),
     ] {
-        let cmd = room(src, Path::new(cache), Path::new("/kit"), fetch, None);
+        let cmd = room(src, Path::new(cache), Path::new("/kit"), fetch, None).unwrap();
         assert_eq!(cmd.get_args().any(|s| s == "MemoryMax=5500M"), heavy);
         assert_eq!(cmd.get_args().any(|s| s == "-j1"), heavy);
     }

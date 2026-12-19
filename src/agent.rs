@@ -72,7 +72,9 @@ pub fn run(name: &str) -> Result<(), String> {
 fn launch(dir: &Path, v: &Value) -> Result<Value, String> {
     println!("ce-net AI · Pi · {}", text(v, "actions"));
     let mut p = Command::new("/usr/bin/timeout");
-    p.env_clear().args(["-k","2","55","/usr/bin/bwrap","--unshare-all","--new-session","--die-with-parent","--cap-drop","ALL",
+    p.env_clear().args(["-k","2","55","/usr/bin/bwrap"]);
+    sandbox::apply_pi(&mut p)?;
+    p.args(["--new-session","--die-with-parent","--cap-drop","ALL",
         "--ro-bind","/usr","/usr","--ro-bind","/opt/node22","/opt/node22","--symlink","usr/bin","/bin","--symlink","usr/lib","/lib","--symlink","usr/lib64","/lib64","--dev","/dev","--proc","/proc","--tmpfs","/tmp","--dir","/tmp/agent",
         "--ro-bind"]).arg(dir.join("bridge")).arg("/run/market.sock")
         .arg("--ro-bind").arg(dir.join("models.json")).arg("/tmp/agent/models.json")

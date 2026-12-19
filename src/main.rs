@@ -1,4 +1,5 @@
 mod agent;
+mod sandbox;
 mod library;
 mod assistant;
 mod catalog;

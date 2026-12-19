@@ -217,6 +217,7 @@ fn clean_room() -> Command {
 // project configuration is mounted. Only fixed parsers are allowed here.
 pub fn syntax(language: &str) -> Result<()> {
     let mut c = clean_room();
+    sandbox::apply(&mut c, true)?;
     c.env_clear()
         .args(["--chdir", "/tmp", "--setenv", "HOME", "/tmp"]);
     let kit =
@@ -386,8 +387,10 @@ fn craft(a: &Value, op: &str, file: &mut fs::File) -> Result<String> {
     )?;
     let staging = dir.join(format!(".install-{}", text(&handling::job(), "ticket")));
     fs::create_dir(&staging).map_err(err)?;
+    let mut unpack = clean_room();
+    sandbox::apply(&mut unpack, true)?;
     exec(
-        clean_room()
+        unpack
             .arg("--ro-bind")
             .arg(cache.join(asset))
             .arg("/package.deb")
@@ -427,6 +430,7 @@ pub fn launch(a: &Value, socket: &Path) -> Result<()> {
     let data = apps_dir().join(key).join("data");
     fs::create_dir_all(&data).map_err(err)?;
     let mut c = clean_room();
+    sandbox::apply(&mut c, true)?;
     c.arg("--ro-bind")
         .arg(base)
         .arg("/app")
@@ -690,4 +694,36 @@ fn release_policy() {
         assert!(source(a).unwrap().starts_with("storytold/"));
     }
     assert!(source(&json!({"github":["../../x"]})).is_err());
+}
+
+#[test]
+#[ignore = "requires Linux Bubblewrap, unprivileged user namespaces and Python 3"]
+fn filtered_runtime() {
+    for scope in [false, true] {
+        let mut cmd = if scope {
+            let mut c = Command::new("/usr/bin/systemd-run");
+            c.args(["--user","--quiet","--scope","/usr/bin/bwrap"]).args(clean_room().get_args());
+            c
+        } else { clean_room() };
+        sandbox::apply(&mut cmd, true).unwrap();
+        let result = cmd.args(["/usr/bin/python3","-I","-S","-c",r#"
+import errno, socket, threading
+status = dict(line.split(':',1) for line in open('/proc/self/status'))
+assert status['Seccomp'].strip() == '2'
+assert status['NoNewPrivs'].strip() == '1'
+assert not int(status['CapEff'],16)
+left,right = socket.socketpair()
+t = threading.Thread(target=lambda:left.sendall(b'ok'))
+t.start()
+t.join()
+assert right.recv(2) == b'ok'
+try:
+    socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+except PermissionError as e:
+    assert e.errno == errno.EPERM
+else:
+    raise AssertionError('offline network socket available')
+"#]).output().unwrap();
+        assert!(result.status.success(),"scope={scope}: {}",String::from_utf8_lossy(&result.stderr));
+    }
 }
