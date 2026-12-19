@@ -54,6 +54,7 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
         } else {
             perform(&package, &verb)
         };
+        let failure=result.as_ref().err().filter(|e|e.as_str()!="Cancelled").cloned();
         if let Some(v) = JOB.lock().unwrap().as_mut() {
             match result {
                 Ok(msg) => {
@@ -67,6 +68,14 @@ pub fn start(a: &Value, op: &str, node: &str) -> Result<Value, String> {
                         "error"
                     });
                     v["result"] = json!(err)
+                }
+            }
+        }
+        if let Some(error)=failure{
+            let data=json!({"event":verb,"error":error});
+            if let Ok(advice)=diagnosis::explain(&data){
+                if let Some(task)=JOB.lock().unwrap().as_mut().filter(|j|j["ticket"]==ticket){
+                    task["advice"]=advice;
                 }
             }
         }

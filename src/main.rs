@@ -1,6 +1,7 @@
 mod assistant;
 mod catalog;
 mod directory;
+mod diagnosis;
 mod games;
 mod handling;
 mod preview;
@@ -707,6 +708,8 @@ fn route(
             }
             games::versions(text(a, "key"), &url[1..], text(&data, "version"))?
         }
+        "/diagnose" => diagnosis::explain(&data)?,
+        "/auto-help" => diagnosis::settings(&data)?,
         "/assist" => assistant::help(apps, &data)?,
         "/estimate" | "/progress" | "/terminal" => {
             handling::details(resolve(apps, id)?, &url[1..])?

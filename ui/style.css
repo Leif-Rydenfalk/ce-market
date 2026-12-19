@@ -88,3 +88,15 @@ details{margin:22px 0}summary{cursor:pointer;color:#395746;font-weight:600}detai
 .taskActions{justify-content:flex-end;border-top:1px solid var(--line);padding-top:14px;font-size:13px}.danger{background:#ffefed;color:#962f29}
 header .activity{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#e4f3e9;color:#165237}
 @media(max-width:680px){#transaction{bottom:12px;right:12px}header .activity{position:fixed;right:12px;bottom:15px;box-shadow:0 2px 11px #0001}}
+aside nav{min-height:0;overflow-y:auto;scrollbar-width:thin}
+.helpButton{margin-top:14px;color:#17563f;background:#e1eee5;padding:11px;flex-shrink:0}
+.helpPanel{position:fixed;inset:auto 20px 20px auto;width:min(378px,calc(100vw - 24px));max-height:calc(100dvh - 42px);margin:0;overflow:auto;color:inherit;background:#fff;border:1px solid #d9ded8;border-radius:18px;box-shadow:0 8px 40px #21312822;padding:21px;z-index:24;line-height:1.5;overflow-wrap:anywhere}
+.helpPanel .row{justify-content:space-between}
+.helpPanel h2{margin:0;font-size:19px}
+.autoHelp{display:flex;gap:8px;align-items:center;margin-top:14px}
+.autoHelp input{width:16px;height:16px;accent-color:#276148}
+.helpPanel .fine{margin:6px 0 18px}
+.helpPanel .answer,.advice{font-size:13px;line-height:1.55;background:#f2f7f3;border-radius:12px;padding:12px;margin:10px 0}
+.helpPanel form{display:grid;gap:9px}
+.helpPanel textarea{min-height:66px;padding:12px;width:100%;resize:vertical;border:1px solid var(--line);border-radius:10px}
+@media(max-width:650px){.helpPanel{right:12px;bottom:12px}.helpButton{margin-top:4px;padding:7px}}

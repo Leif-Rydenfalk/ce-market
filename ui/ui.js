@@ -6,7 +6,59 @@ function add(p,t,s='',c=''){let e=document.createElement(t);e.textContent=s;e.cl
 function btn(p,s,fn,c=''){let b=add(p,'button',s,c);b.type='button';b.onclick=fn;return b}
 function glyph(p,key,w=18){let g=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS(g.namespaceURI,'path');d.setAttribute('d',svg[key]||svg.Apps);g.setAttribute('viewBox','0 0 24 24');for(let k of ['width','height'])g.setAttribute(k,w);g.append(d);p.append(g)}
 function toast(s){let t=$('#toast');t.hidden=false;t.textContent=s;clearTimeout(notice);notice=setTimeout(()=>t.hidden=true,6500)}
-async function api(path,data){let r=await fetch('/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});let v=await r.json();if(!r.ok)throw Error(v.error||'Request failed');return v}
+async function api(path,data){let r=await fetch('/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});let v=await r.json();if(!r.ok){
+ if(['install','update','uninstall','open','estimate','play','versions','select','terminal','projects','publish','reviews','post','tools','inventory','item','directory','cancel'].includes(path))explain(path,v.error);
+ throw Error(v.error||'Request failed')
+ }return v}
+const helper=add(document.body,'dialog','','helpPanel'),helpButton=btn($('aside'),'Ask local AI',toggleHelp,'helpButton');
+helper.ariaLabel='Local AI help';
+const heading=add(helper,'div','','row');add(heading,'h2','Market help');
+const closeHelp=btn(heading,'×',()=>helper.close(),'hide');closeHelp.ariaLabel='Close help';
+const toggleLabel=add(helper,'label','','autoHelp'),automatic=add(toggleLabel,'input');
+automatic.type='checkbox';automatic.disabled=true;add(toggleLabel,'span','Explain errors automatically');
+add(helper,'p','Local model · Up to 6 requests per 10 minutes. Automatic help uses error categories only.','fine');
+const context=add(helper,'strong','Ask about Market'),reply=add(helper,'p','I can explain installation, downloads and access. Advice only.','answer');
+const ask=add(helper,'form'),question=add(ask,'textarea');question.placeholder='What do you need help with?';question.maxLength=350;question.required=true;
+const send=add(ask,'button','Ask locally','primary');
+btn(helper,'Clear context',()=>{helpSequence++;question.value='';context.textContent='Ask about Market';reply.textContent='';helpEvent='help';helpCategory='';question.focus()},'link');
+let helpSequence=0,helpEvent='help',helpCategory='';
+function toggleHelp(){
+ if(helper.open)return helper.close();
+ if(task.open)task.close();
+ helper.show();helpButton.textContent='Ask local AI';question.focus()
+}
+function presentHelp(v,title,event){
+ if(!v||v.state==='off')return;
+ if(event){helpEvent=event;helpCategory=v.category||''}
+ context.textContent=title;
+ const label={controls:'Market controls',local:'Local AI',cached:'Saved guidance',busy:'Model busy',limited:'Limit reached',offline:'Model unavailable'}[v.state]||'Help';
+ reply.textContent=label+' · '+(v.answer||v.hint)+(v.retry_seconds?' Try again in '+Math.ceil(v.retry_seconds/60)+' min.':'');
+ if(!helper.open)helpButton.textContent='View guidance'
+}
+api('auto-help',{}).then(v=>{automatic.checked=v.enabled;automatic.disabled=false}).catch(()=>{});
+automatic.onchange=async()=>{
+ automatic.disabled=true;
+ try{const v=await api('auto-help',{enabled:automatic.checked});automatic.checked=v.enabled}
+ catch(e){automatic.checked=!automatic.checked;toast(e.message)}
+ finally{automatic.disabled=false}
+};
+async function explain(event,error){
+ if(!automatic.checked||send.disabled)return;
+ const n=++helpSequence;
+ try{
+ const v=await api('diagnose',{event,error:String(error).slice(0,700)});
+ if(n===helpSequence&&automatic.checked)presentHelp(v,({open:'App didn’t open',estimate:'Download estimate unavailable',install:'Install failed',uninstall:'Removal failed',update:'Update failed'})[event]||'Market needs attention',event)
+ }catch{}
+}
+ask.onsubmit=async e=>{
+ e.preventDefault();const value=question.value.trim();if(!value||send.disabled)return;
+ send.disabled=true;const n=++helpSequence;context.textContent='Your question';reply.textContent='Asking the local model…';
+ try{const v=await api('diagnose',{event:helpEvent,error:helpCategory,question:value});if(n===helpSequence)presentHelp(v,value)}
+ catch(e){reply.textContent=e.message}
+ finally{send.disabled=false}
+};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&helper.open)helper.close()});
+
 const routes=['Browse','Installed','Categories','Games','Apps','Cells','Sources','Packages','ArtCraft','Agents'];
 const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='pkg'?'ce://market/pkg/'+a.key:a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
 const kind=a=>({pkg:'Package record',game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
@@ -220,7 +272,7 @@ function packageInfo(a){
  }catch(e){name.textContent=e.message;speed.hidden=true}})();
  return p
 }
-const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(task.open)task.close();else task.show()},'activity');
+const task=$('#transaction'),activity=btn($('header'),'Downloads',()=>{if(helper.open)helper.close();if(task.open)task.close();else task.show()},'activity');
 activity.hidden=true;
 let current=null,view=null,checking=false,submitting=false,refreshTask;
 const active=j=>j&&['running','cancelling'].includes(j.state);
@@ -235,6 +287,7 @@ function makeTask(a,op){
  return {status,message,bar,details,log,row}
 }
 async function transaction(a,op){
+ if(helper.open)helper.close();
  if(submitting||active(current)){if(!task.open)task.show();return}
  if(current){localStorage.setItem('finished',current.ticket);current=null;activity.hidden=true}
  const ui=makeTask(a,op);view=ui;
@@ -259,6 +312,11 @@ async function transaction(a,op){
 function renderTask(j){
  let fresh=current?.ticket!==j.ticket||!view,changed=current?.state!==j.state;
  if(fresh){view=makeTask(pick(j.id)||j,j.op);view.log.textContent='Waiting for Flatpak…'}
+ if(j.advice&&j.advice.state!=='off'&&(fresh||!current?.advice)){
+   presentHelp(j.advice,j.name+' · '+verbs[j.op],j.op);
+   const advice=add(task,'div','','advice');add(advice,'strong',j.advice.answer?'Local guidance':'Suggested check');add(advice,'p',j.advice.answer||j.advice.hint);
+   btn(advice,'Ask a follow-up',toggleHelp,'link')
+ }
  current=j;activity.hidden=false;
  let {row,status,message,log,bar}=view;
  let running=active(j);
@@ -291,7 +349,7 @@ async function pollTask(){
  let j=await api('job',{});
  if(submitting||current!==previous)return;
  if(!j||j.ticket===localStorage.getItem('finished'))return;
- if(!active(j)&&current?.ticket===j.ticket&&!active(current))return;
+ if(!active(j)&&current?.ticket===j.ticket&&!active(current)&&(!j.advice||current.advice))return;
  const finished=active(current)&&!active(j);
  renderTask(j);
  if(finished)inventory().then(()=>{
