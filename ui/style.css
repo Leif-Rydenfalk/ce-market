@@ -206,3 +206,27 @@ aside nav{min-height:0;overflow-y:auto;scrollbar-width:thin}
 .taskRows input{accent-color:#165638;width:19px;height:19px;cursor:pointer}
 .taskRows input:checked+span{color:#67716b;text-decoration:line-through}
 @media(max-width:600px){.boardSummary{grid-template-columns:1fr;padding:16px;gap:10px}.boardRow:has(textarea){align-items:stretch;flex-direction:column}.boardView{gap:14px}.taskRows small{max-width:78px;overflow:hidden;text-overflow:ellipsis}}
+.deviceDirectory{max-width:1024px;margin:auto;display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+.deviceSummary,.deviceActions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.deviceSummary{padding:22px;color:#124734;background:#ebf4ee;border-radius:18px}
+.deviceSummary strong{font-size:18px;letter-spacing:-.5px}
+.deviceSummary>div:nth-child(2){flex:1;min-width:140px;overflow-wrap:anywhere}
+.deviceSummary p,.deviceHelp p{line-height:1.55;margin-top:5px}
+.deviceSummary button{background:#fff}
+.deviceMark{background:#185642;color:white;display:grid;place-items:center;height:52px;width:52px;border-radius:15px}
+.deviceList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr));gap:16px}
+.deviceCard{border:1px solid var(--line);border-radius:18px;padding:21px;min-width:0;display:flex;flex-direction:column;align-items:stretch}
+.deviceCard h2,.deviceHelp h2{margin:20px 0 8px;font-size:19px;letter-spacing:-.4px;overflow-wrap:anywhere}
+.deviceCard code{display:block;color:#616761;font:12px/1.6 monospace;overflow-wrap:anywhere;margin-bottom:20px;user-select:all}
+.deviceActions{margin-top:auto;gap:8px}
+.presence{font-size:12px;font-weight:600;padding:5px 10px;border-radius:18px;color:#615c50;background:#f2f2ee}
+.present{color:#136143;background:#e1f3e8}
+.presence:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:7px}
+.deviceHelp{border-top:1px solid var(--line)}
+.deviceHelp p{color:var(--sub);max-width:62ch;margin-bottom:14px}
+.deviceHelp button{margin:0 8px 8px 0}
+.meshBox .fine{overflow-wrap:anywhere}
+.libForm select,.boardPicker select{background:white;padding:12px;border:1px solid #d8dfda;border-radius:12px;max-width:100%;min-width:0;text-overflow:ellipsis}
+.boardPicker select{max-width:33%}
+@media(max-width:700px){.boardPicker{flex-wrap:wrap}.boardPicker select{max-width:100%;width:100%}}
+@media(max-width:600px){.deviceSummary,.deviceCard{padding:16px}.deviceDirectory{gap:14px}.deviceSummary button{width:100%}}

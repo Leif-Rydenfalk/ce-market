@@ -149,6 +149,10 @@ fn system_bin(key: &str) -> &str {
     }
 }
 fn inventory(apps: &Apps) -> Value {
+    let discovery = thread::spawn(|| {
+        run("timeout", &["6", "app-control", "devices"])
+            .ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or_default()
+    });
     let host = local_name();
     let mut found = BTreeMap::<String, Vec<String>>::new();
     let mut record = |id: String, n: &str| {
@@ -238,8 +242,9 @@ fn inventory(apps: &Apps) -> Value {
             _ => None,
         })
         .collect::<Vec<_>>();
-    let targets=nodes.as_array().into_iter().flatten().filter(|n|n["local"]==false&&remote::node(text(n,"id"))).map(|n|json!({"id":n["id"],"name":n["name"]})).collect::<Vec<_>>();
-    json!({"targets":targets,"local":host,"installed":found,"managed":managed,"unavailable":missed,"door":local["cells"].is_array()})
+    let presence = discovery.join().unwrap_or_default();
+    let targets = remote::targets(&nodes, &presence);
+    json!({"targets":targets,"local":host,"localId":presence["local"],"remaining":presence["remaining"],"installed":found,"managed":managed,"unavailable":missed,"door":local["cells"].is_array()})
 }
 fn github(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
@@ -576,7 +581,10 @@ fn route(
         }
         match url.as_str() {
             "/catalog" => return Ok((json_type, body.to_vec())),
-            "/inventory" => return Ok((json_type, inventory(apps).to_string().into_bytes())),
+            "/inventory" => {
+                agent::owner(req)?;
+                return Ok((json_type, inventory(apps).to_string().into_bytes()));
+            }
             "/health" => {
                 return Ok((
                     json_type,
@@ -642,7 +650,10 @@ fn route(
         "/directory" => directory::page(text(&data, "query"), data["offset"].as_u64().unwrap_or_default() as usize, 48),
         "/item" if id.starts_with("pkg:") => directory::get(id).ok_or("Unknown package")?,
         "/item" => resolve(apps, id)?.clone(),
-        "/devices" => inventory(apps),
+        "/devices" => {
+            agent::owner(req)?;
+            inventory(apps)
+        },
         "/projects" => {
             let url = "http://127.0.0.1:19740/v1/db/ce-projects/records";
             let client = ureq::AgentBuilder::new()

@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),page=$('#page'),q=$('#q');
 let apps=[],lookup=new Map(),devices={local:'',installed:{}},screen='Browse',notice;
-const svg={Boards:'M4 5h16v16H4zM8 12l3 3 5-6',Library:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",Compute:'M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3',Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
+const svg={Devices:'M3 4h18v13H3zM8 21h8M12 17v4',Boards:'M4 5h16v16H4zM8 12l3 3 5-6',Library:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",Compute:'M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3',Packages:"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
 function add(p,t,s='',c=''){let e=document.createElement(t);e.textContent=s;e.className=c;p.append(e);return e}
 function btn(p,s,fn,c=''){let b=add(p,'button',s,c);b.type='button';b.onclick=fn;return b}
 function glyph(p,key,w=18){let g=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS(g.namespaceURI,'path');d.setAttribute('d',svg[key]||svg.Apps);g.setAttribute('viewBox','0 0 24 24');for(let k of ['width','height'])g.setAttribute(k,w);g.append(d);p.append(g)}
@@ -74,7 +74,7 @@ ask.onsubmit=async e=>{
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&helper.open)helper.close()});
 
-const routes=['Browse','Installed','Library','Compute','Categories','Games','Apps','Cells','Sources','Packages','ArtCraft','Agents'];
+const routes=['Browse','Installed','Library','Devices','Compute','Categories','Games','Apps','Cells','Sources','Packages','ArtCraft','Agents'];
 const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='pkg'?'ce://market/pkg/'+a.key:a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
 const kind=a=>({pkg:'Package record',game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
 const where=a=>devices.installed[a.id]||[];
@@ -86,6 +86,11 @@ function classify(a){
  if(a.kind==='craft')return ['soundcraft','filmcraft','effectcraft','anicraft'].includes(a.key)?'Audio & video':['wordcraft','pdfcraft','gridcraft','deckcraft'].includes(a.key)?'Productivity':['cadcraft','pcbcraft'].includes(a.key)?'Architecture & engineering':'Design & graphics';
  return ({Game:'Games',Utility:'Utilities',Graphics:'Design & graphics',AudioVideo:'Audio & video',Network:'Internet & communication',Office:'Productivity','CE apps':'CE applications','On this device':'Desktop',Other:'More tools'})[a.category]||a.category;
 }
+function centerTab(){
+ const p=$('#nav'),active=p.querySelector('.active');
+ if(active&&matchMedia('(max-width:650px)').matches)p.scrollLeft=active.offsetLeft-p.offsetLeft-(p.clientWidth-active.offsetWidth)/2
+}
+window.addEventListener('resize',centerTab);
 function nav(){
  let p=$('#nav');p.replaceChildren();for(let name of routes){
    if(name==='ArtCraft')add(p,'h3','Creators');if(name==='Agents')add(p,'h3','For developers');
@@ -95,6 +100,7 @@ function nav(){
  add(p,'h3','Workspace');for(let n of ['Boards','Projects','Hosted','Resources','Publish']){
  let b=btn(p,'',()=>{q.value='';location.hash=n},screen===n?'active':'');
  glyph(b,n);add(b,'span',n==='Boards'?'Shared tasks':n==='Hosted'?'Hosted sites':n)}
+ centerTab()
 }
 function icon(parent,a){
  const fallback=()=>glyph(add(parent,'div','','icon glyph '+a.kind),a.kind==='cell'?'Cells':a.kind==='web'?'CadCraft':a.kind==='site'?'Hosted':'Apps',27);
@@ -162,6 +168,19 @@ async function privateApps(){
    let link,name,url,space;
    if(join){
      link=field('Library address','ce://library/…',130);
+     const online=(devices.targets||[]).filter(d=>d.online);
+     if(online.length){
+       const target=add(form,'select');target.ariaLabel='Library device';
+       add(target,'option','Choose a device or paste a link').value='';
+       for(const d of online)add(target,'option',d.name+' · '+d.id.slice(0,10)).value=d.id;
+       link.parentElement.before(target);
+       target.onchange=()=>{
+         if(!target.value)return;
+         link.value='ce://library/'+target.value+'/personal';
+         link.focus();link.setSelectionRange(link.value.length-8,link.value.length)
+       };
+       link.oninput=()=>{if(!link.value.startsWith('ce://library/'+target.value+'/'))target.value=''}
+     }
      add(form,'p','Paste the library link from another device. Your ce-net wallet must hold its list permission.','fine');
    }else{
      name=field('App name','Design review',70);
@@ -456,8 +475,11 @@ function deploy(a){
  meshHeader(a);
  let form=add(meshBox,'form'),label=add(form,'label','Destination');
  let target=add(label,'select');target.ariaLabel='Destination';
- for(let d of devices.targets||[])add(target,'option',d.name+' · '+d.id.slice(0,10)).value=d.id;
  add(target,'option','Enter ce-net device ID').value='';
+ for(let d of devices.targets||[]){
+   let item=add(target,'option',d.name+' · '+d.id.slice(0,10)+(d.online?' · Online':d.online===false?' · No reply':''));
+   item.value=d.id
+ }
  let node=add(form,'input');node.placeholder='64-character ce-net ID';node.ariaLabel='ce-net ID';node.maxLength=64;
  let info=add(form,'p','','fine');
  const policy=add(form,'div','','grant');
@@ -466,7 +488,7 @@ function deploy(a){
  add(policy,'code','market:deploy:'+a.id);
  const submit=add(form,'button','Check access','primary');
  let plan=null;
- function clear(){plan=null;node.hidden=!!target.value;info.textContent='';submit.textContent='Check access'}
+ function clear(){plan=null;node.hidden=!!target.value;info.textContent=target.value;submit.textContent='Check access'}
  node.oninput=target.onchange=clear;clear();
  form.onsubmit=async e=>{
  e.preventDefault();if(submit.disabled)return;
@@ -941,6 +963,46 @@ function directoryResults(query){
  }
  append()
 }
+let boardDestination='';
+function deviceDirectory(){
+ const view=add(page,'div','','deviceDirectory');
+ const heading=add(view,'div','','libTitle');add(heading,'h1','Devices');
+ const targets=devices.targets||[],online=targets.filter(t=>t.online);
+ if(!devices.local)return add(view,'p','Looking for app-control devices…','fine');
+ const summary=add(view,'div','','deviceSummary');
+ const mark=add(summary,'div','','deviceMark');glyph(mark,'Devices',30);
+ const summaryText=add(summary,'div');
+ add(summaryText,'strong',devices.local);
+ add(summaryText,'p','This device · '+online.length+' remote '+(online.length===1?'device':'devices')+' online');
+ function copy(parent,id){
+   btn(parent,'Copy ID',async()=>{
+     try{await navigator.clipboard.writeText(id);toast('Device ID copied')}
+     catch{window.prompt('Device ID',id)}
+   }).title=id
+ }
+ if(devices.localId)copy(summary,devices.localId);
+ const grid=add(view,'div','','deviceList');
+ for(const target of [...online,...targets.filter(t=>!t.online)]){
+   const card=add(grid,'section','','deviceCard');
+   const row=add(card,'div','','libTitle');
+   const state=add(row,'span',target.online?'Online':target.online===false?'No reply':'Registered',target.online?'presence present':'presence');
+   state.title=target.online?'App control answered with this device ID':'No verified app-control reply';
+   add(row,'span',({darwin:'macOS',linux:'Linux',windows:'Windows'})[target.platform]||'ce-net','fine');
+   add(card,'h2',target.name||'Device');
+   const id=add(card,'code',target.id);id.title='Check the full ID before sharing access.';
+   const tools=add(card,'div','','deviceActions');
+   if(target.online)btn(tools,'Open a board',()=>{
+     boardDestination=target.id;location.hash='Boards'
+   },'primary');
+   copy(tools,target.id)
+ }
+ if(!targets.length)add(view,'p',devices.localId?'No other devices found. Refresh after another device starts app-control.':'Device discovery is unavailable. Check app-control and refresh.');
+ if(devices.remaining)add(view,'p',devices.remaining+' more devices advertised. Only 16 are checked per refresh.','fine');
+ const help=add(view,'div','','deviceHelp');
+ add(help,'h2','Access and permissions');
+ add(help,'p','Device names are self-reported. Check the ID with the owner. Each board, private library or installation needs its own ce-net grant.');
+ btn(help,'Shared tasks',()=>location.hash='Boards');btn(help,'Private apps',()=>location.hash='Library')
+}
 function sharedBoard(){
  const container=add(page,'div','','boardView'),head=add(container,'div','','libTitle');
  add(head,'h1','Shared tasks');
@@ -948,7 +1010,33 @@ function sharedBoard(){
    try{await navigator.clipboard.writeText(address);toast('Link copied. Anyone joining needs a board grant.')}
    catch{window.prompt('Copy board link',address)}
  });
- const bar=add(container,'form','','boardRow'),picker=add(bar,'input');
+ const bar=add(container,'form','','boardRow boardPicker'),destination=add(bar,'select'),picker=add(bar,'input');
+ destination.ariaLabel='Board device';
+ function destinations(){
+   const current=destination.value;
+   destination.replaceChildren();
+   add(destination,'option','This device').value='';
+   for(const d of devices.targets||[])if(d.online)add(destination,'option',d.name+' · '+d.id.slice(0,10)).value=d.id;
+   if(current&&![...destination.options].some(o=>o.value===current))add(destination,'option','Device · '+current.slice(0,12)).value=current;
+   destination.value=current
+ }
+ destinations();destination.onfocus=destinations;
+ destination.onchange=()=>{
+   picker.value=picker.value.trim().split('/').pop()||'team';
+   picker.focus();picker.select()
+ };
+ function reflectDevice(id){
+   if(id&&![...destination.options].some(o=>o.value===id))add(destination,'option','Device · '+id.slice(0,12)).value=id;
+   destination.value=id
+ }
+ function boardAddress(){
+   const name=picker.value.trim();
+   return destination.value&&!name.includes('/')?'ce://board/'+destination.value+'/'+name:name
+ }
+ picker.oninput=()=>{
+   const link=picker.value.trim().match(/^ce:\/\/board\/([a-f0-9]{64})\/([a-z0-9][a-z0-9-]{0,39})$/);
+   if(link){reflectDevice(link[1]);picker.value=link[2]}
+ };
  picker.placeholder='Board name or ce://board/…';picker.ariaLabel='Board name or link';picker.maxLength=120;
  const open=add(bar,'button','Open board');open.type='submit';
  const summary=add(container,'div','','boardSummary'),info=add(summary,'div');
@@ -966,13 +1054,13 @@ function sharedBoard(){
  function choose(value){
    const m=value.match(/^(?:ce:\/\/board\/([a-f0-9]{64})\/)?([a-z0-9][a-z0-9-]{0,39})$/);
    if(!m){toast('Use a lowercase board name, numbers and hyphens, or paste a board link.');return false}
-   src={node:m[1]||'',space:m[2]};selected=picker.value=value;title.textContent=m[2];
+   src={node:m[1]||'',space:m[2]};selected=value;picker.value=title.textContent=m[2];reflectDevice(src.node);
    address='';copy.disabled=true;previous='';pending=null;attempts=0;
    list.replaceChildren();host.textContent=m[1]?'Checking device…':'This device';count.textContent='';progress.hidden=true;
    sync();return true
  }
  bar.onsubmit=e=>{e.preventDefault();if(busy||input.value.trim()&&!confirm('Switch boards and discard the tasks you haven’t added?'))return;
-   if(choose(picker.value.trim()))input.value=''
+   if(choose(boardAddress()))input.value=''
  };
  function send(){
    const items=input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
@@ -996,7 +1084,7 @@ function sharedBoard(){
  }
  async function sync(write){
    if(busy||!container.isConnected)return;
-   if(write&&picker.value.trim()!==selected)return toast('Open the new board or restore the current board name before editing.');
+   if(write&&boardAddress()!==selected)return toast('Open the new board or restore the current board name before editing.');
    clearTimeout(timeout);busy=open.disabled=submit.disabled=refresh.disabled=true;
    input.readOnly=!!write;list.inert=true;
    try{
@@ -1025,7 +1113,13 @@ function sharedBoard(){
    }
  }
  let last;try{last=localStorage.getItem('ce.lastBoard')}catch{}
- if(!choose(last||'team'))choose('team')
+ if(boardDestination){
+   const device=boardDestination;boardDestination='';
+   picker.value='team';reflectDevice(device);picker.focus();picker.select();
+   title.textContent='Choose a board';host.textContent='Device · '+device.slice(0,12)+'…';host.title=device;
+   input.disabled=submit.disabled=copy.disabled=refresh.disabled=progress.hidden=true;
+   status.textContent='Replace team with the board name, then choose Open board.'
+ }else if(!choose(last||'team'))choose('team')
 }
 function draw(){
  packageObserver?.disconnect();observer?.disconnect();
@@ -1038,6 +1132,7 @@ function draw(){
  api('item',{id}).then(a=>{if(loading.isConnected){loading.remove();lookup.set(id,a);detail(a)}}).catch(e=>loading.textContent=e.message)
  }else detail(pick(id))
  }catch(e){add(page,'p',e.message)}return}
+ if(screen==='Devices')return deviceDirectory();
  if(screen==='Boards')return sharedBoard();
  if(screen==='Library')return privateApps();
  if(screen==='Compute')return compute();

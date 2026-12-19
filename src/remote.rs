@@ -1,5 +1,50 @@
 //! An installation grant covers exactly one catalog app on the receiving device.
 use super::*;
+
+// Only an explicit ping can mark app-control online. Cell registry entries
+// remain selectable using their stable ID even when discovery times out.
+pub fn targets(registry: &Value, presence: &Value) -> Vec<Value> {
+    let mut rows = BTreeMap::new();
+    let local = text(presence, "local");
+    for n in registry.as_array().into_iter().flatten() {
+        let id = text(n, "id");
+        if n["local"] == false && id != local && node(id) {
+            rows.insert(id, json!({"id":id,"name":n["name"],"registered":true}));
+        }
+    }
+    for p in presence["devices"].as_array().into_iter().flatten() {
+        let id = text(p, "id");
+        if !node(local) || !node(id) || id == local {
+            continue;
+        }
+        let row = rows.entry(id).or_insert_with(|| json!({"id":id,"name":"Device"}));
+        row["online"] = json!(p["online"] == true);
+        if p["online"] == true {
+            row["platform"] = p["platform"].clone();
+            if row["registered"] != true && valid(text(p,"host")) {
+                row["name"] = p["host"].clone();
+            }
+        }
+    }
+    rows.into_values().collect()
+}
+
+#[test]
+fn discovery_keeps_identity_separate_from_labels() {
+    let (here, a, b) = ("0".repeat(64), "1".repeat(64), "2".repeat(64));
+    let registry = json!([{"id":here,"local":true},{"id":a,"local":false,"name":"Studio"}]);
+    let presence = json!({"local":here,"devices":[
+        {"id":here,"online":true},{"id":a,"online":true,"host":"Untrusted"},
+        {"id":b,"online":false,"host":"Studio"},{"id":"bad","online":true}
+    ]});
+    let rows = targets(&registry, &presence);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["name"], "Studio");
+    assert_eq!(rows[0]["online"], true);
+    assert_eq!(rows[1]["name"], "Device");
+    assert_eq!(rows[1]["online"], false);
+    assert_eq!(targets(&registry, &Value::Null).len(), 1);
+}
 pub fn node(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
