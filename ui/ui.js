@@ -1,0 +1,371 @@
+'use strict';
+const $=s=>document.querySelector(s),page=$('#page'),q=$('#q');
+let apps=[],lookup=new Map(),devices={local:'',installed:{}},screen='Browse',notice;
+const svg={Categories:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',Games:'M6 7h12q2 0 3 5l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-5 3-5M6 11h4M8 9v4m7-1h.5m2-2h.5',Sources:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',Browse:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',Installed:'M4 5h16v12H4zM8 21h8M12 17v4m-4-10 3 3 5-6',Apps:'M3 5h18v14H3zM3 10h18M7 8h1',Cells:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',ArtCraft:'M15 4l5 5-11 11H4v-5zM12 7l5 5',CadCraft:'M5 20 12 3l7 17M8 13h8M3 15q9 6 18 0',Projects:'M4 4h16v16H4zM4 10h16M10 10v10',Resources:'M2 13h5l3-9 4 16 3-10 2 3h3',Publish:'M4 14v6h16v-6M12 16V3m-5 5 5-5 5 5',Hosted:'M3 5h18v6H3zM3 14h18v6H3zM6 8h1M6 17h1',Agents:'M7 6l6 6-6 6M14 18h6',Recent:'M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v5l3 2'};
+function add(p,t,s='',c=''){let e=document.createElement(t);e.textContent=s;e.className=c;p.append(e);return e}
+function btn(p,s,fn,c=''){let b=add(p,'button',s,c);b.type='button';b.onclick=fn;return b}
+function glyph(p,key,w=18){let g=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS(g.namespaceURI,'path');d.setAttribute('d',svg[key]||svg.Apps);g.setAttribute('viewBox','0 0 24 24');for(let k of ['width','height'])g.setAttribute(k,w);g.append(d);p.append(g)}
+function toast(s){let t=$('#toast');t.hidden=false;t.textContent=s;clearTimeout(notice);notice=setTimeout(()=>t.hidden=true,6500)}
+async function api(path,data){let r=await fetch('/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});let v=await r.json();if(!r.ok)throw Error(v.error||'Request failed');return v}
+const routes=['Browse','Installed','Categories','Games','Apps','Cells','Sources','ArtCraft','Agents'];
+const route=a=>'#item/'+encodeURIComponent(a.id), uri=a=>a.kind==='repo'?'ce://market/repo/'+a.key:a.kind==='site'?'ce://site/'+a.key:'ce://app/'+a.kind+'/'+a.key;
+const kind=a=>({game:'Local game',repo:'Source repository',system:'System app',flatpak:'Flathub',cell:'Backend cell',app:'CE app',web:'Web app',craft:'ArtCraft',site:'Hosted site'})[a.kind];
+const where=a=>devices.installed[a.id]||[];
+const pick=slug=>lookup.get(slug);
+const topics=Object.create(null);
+function classify(a){
+ if(a.kind==='web')return 'Architecture & engineering';
+ if(a.kind==='repo')return a.tags?.includes('games')?'Games':'Source projects';
+ if(a.kind==='craft')return ['soundcraft','filmcraft','effectcraft','anicraft'].includes(a.key)?'Audio & video':['wordcraft','pdfcraft','gridcraft','deckcraft'].includes(a.key)?'Productivity':['cadcraft','pcbcraft'].includes(a.key)?'Architecture & engineering':'Design & graphics';
+ return ({Game:'Games',Utility:'Utilities',Graphics:'Design & graphics',AudioVideo:'Audio & video',Network:'Internet & communication',Office:'Productivity','CE apps':'CE applications','On this device':'Desktop',Other:'More tools'})[a.category]||a.category;
+}
+function nav(){
+ let p=$('#nav');p.replaceChildren();for(let name of routes){
+   if(name==='ArtCraft')add(p,'h3','Creators');if(name==='Agents')add(p,'h3','For developers');
+   let b=btn(p,'',()=>{q.value='';location.hash=name;draw()},screen===name?'active':'');
+   glyph(b,name);add(b,'span',({Apps:'Applications',Cells:'Backend cells',Agents:'Agent tools',Sources:'Source projects'})[name]||name)
+ }
+ add(p,'h3','Workspace');for(let n of ['Projects','Hosted','Resources','Publish']){
+ let b=btn(p,'',()=>{q.value='';location.hash=n},screen===n?'active':'');
+ glyph(b,n);add(b,'span',n==='Hosted'?'Hosted sites':n)}
+}
+function icon(parent,a){
+ const fallback=()=>glyph(add(parent,'div','','icon glyph '+a.kind),a.kind==='cell'?'Cells':a.kind==='web'?'CadCraft':a.kind==='site'?'Hosted':'Apps',27);
+ if(!a.icon)return fallback();let img=add(parent,'img','','icon');img.alt='';img.loading='lazy';img.onerror=()=>{img.remove();fallback()};img.src=a.icon
+}
+function recent(){try{return JSON.parse(localStorage.getItem('recent')||'[]')}catch{return []}}
+function track(a){localStorage.setItem('recent',JSON.stringify([a.id,...recent().filter(x=>x!==a.id)].slice(0,9)))}
+function section(s,more){let r=add(page,'div','','section');add(r,'h2',s);if(more)btn(r,'See all',()=>location.hash=more,'link')}
+function card(grid,a){
+ if(!a)return;
+ let tile=add(grid,'article','','tile'),link=add(tile,'a');tile.dataset.id=a.id;link.href=route(a);icon(link,a);
+ let m=add(link,'div','','meta');add(m,'h3',a.name).title=a.name;
+ let hosts=where(a);
+ if(hosts.length)add(m,'p','Installed on '+hosts.join(', '),'installed').title=hosts.join(', ');
+ else add(m,'p',a.category+'  ·  '+a.summary).title=a.summary;
+ if(hosts.length)btn(tile,a.kind==='game'?'Play':'Open',e=>launch(a,'open',e.currentTarget));
+ else btn(tile,'View',()=>location.hash=route(a))
+}
+function shelf(rows){let g=add(page,'div','','grid');for(let a of rows.filter(Boolean))card(g,a);return g}
+function feature(p,id,label,heading,desc,img){
+ let a=pick(id);if(!a)return;let b=btn(p,'',()=>location.hash=route(a),'feature');
+ add(b,'span',label);add(b,'h2',heading);add(b,'p',desc);add(b,'strong','Explore  →');
+ let i=add(b,'img');i.src=img||a.images[0];i.alt=a.name+' preview'
+}
+function home(){
+ add(page,'h1','Discover');let p=add(page,'div','','features');
+ feature(p,'craft:photocraft','Photo editing','PhotoCraft','Work with layers, masks and filters.');
+ feature(p,'craft:cadcraft','Drafting','CADCraft','Draw and edit precise floor plans.');
+ let viewed=recent().map(pick).filter(Boolean);if(viewed.length>2){section('Recently viewed');shelf(viewed.slice(0,4))}
+ section('Creative tools','ArtCraft');shelf(['vectorcraft','filmcraft','figcraft','anicraft','soundcraft','designcraft'].map(x=>pick('craft:'+x)));
+ section('Desktop essentials','Apps');shelf(['org.blender.Blender','org.kde.krita','org.gimp.GIMP','org.inkscape.Inkscape','org.freecad.FreeCAD','org.kde.kdenlive','com.obsproject.Studio','org.audacityteam.Audacity'].map(x=>pick('flatpak:'+x)));
+ section('On this device','Installed');shelf(apps.filter(a=>a.kind==='system'&&where(a).includes(devices.local)));
+ section('Backend cells','Cells');shelf(apps.filter(a=>a.kind==='cell'&&where(a).length).slice(0,8));
+ section('Games','Games');shelf(['game:emberwild','game:spacegame','flatpak:org.supertuxkart.SuperTuxKart','flatpak:org.openttd.OpenTTD'].map(pick));
+ section('Architecture & engineering','category/Architecture');shelf(apps.filter(a=>a.kind==='web'));
+ discover()
+}
+let observer,bookmark;
+function watchMore(button,fn){
+ observer?.disconnect();
+ if(window.IntersectionObserver){
+ observer=new IntersectionObserver(entries=>{
+ if(entries.some(e=>e.isIntersecting)&&button.isConnected&&!button.hidden)fn();
+ },{rootMargin:'750px 0px'});
+ observer.observe(button);
+ }
+}
+function discover(){
+ const shown=new Set([...page.querySelectorAll('.tile')].map(t=>t.dataset.id));
+ const groups=new Map();
+ for(const a of apps){
+ if(shown.has(a.id))continue;
+ const category=a.category;
+ if(!groups.has(category))groups.set(category,[]);
+ groups.get(category).push(a)
+ }
+ const buckets=[...groups].filter(([,list])=>list.length);
+ for(const [,list] of buckets)list.sort((a,b)=>a.name.localeCompare(b.name));
+ let entries=[],i=0;
+ while(buckets.length){
+ const [heading,list]=buckets[i];entries.push({heading,items:list.splice(0,12)});
+ if(!list.length)buckets.splice(i,1);else i++;
+ if(i>=buckets.length)i=0
+ }
+ const feed=add(page,'div','','discover'),more=btn(page,'Load more',append);more.id='more';
+ let n=0;
+ function append(){
+ for(let end=Math.min(n+3,entries.length);n<end;n++){
+ let {heading,items}=entries[n],group=add(feed,'section','','batch');
+ add(group,'h2',heading);let g=add(group,'div','','grid');
+ for(let a of items)card(g,a)
+ }
+ more.hidden=n>=entries.length;
+ if(more.hidden)add(feed,'p','You’ve reached the end of this catalog.','fine');
+ }
+ append();watchMore(more,append);
+}
+function workspace(name){
+ add(page,'h1',name==='Hosted'?'Hosted sites':name);
+ const panel=add(page,'section','','workspace');
+ if(name==='Hosted'){
+ let sites=apps.filter(a=>a.kind==='site');add(panel,'p',sites.length?'Open a site or copy its address to share on the mesh.':'No hosted sites on this device.','fine');
+ let grid=add(panel,'div','','grid');for(let a of sites)card(grid,a);
+ btn(panel,'Publish a site',()=>location.hash='Publish','primary');return;
+ }
+ if(name==='Resources'){
+ let summary=add(panel,'p','Reading device…','fine'),grid=add(panel,'div','','metrics');
+ async function stats(){
+ try{let v=await api('stats',{});if(!panel.isConnected)return;
+ summary.textContent=v.name+'   ·   '+v.os+'   ·   '+Math.floor(v.uptime_s/3600)+' h uptime';grid.replaceChildren();
+ for(let [label,metric,n]of [['Processor',v.cpus+' cores',v.cpu_some_avg10],['Memory',Math.round(v.mem_avail_mb/102.4)/10+' GB free',100*(1-v.mem_avail_mb/v.mem_total_mb)],['Storage',Math.round(v.disk_free_gb)+' GB free',100*(1-v.disk_free_gb/v.disk_total_gb)]]){
+ let item=add(grid,'div');add(item,'p',label,'fine');add(item,'h2',metric);let meter=add(item,'progress');meter.max=100;meter.value=n;add(item,'p',Math.round(n)+'% '+(label==='Processor'?'CPU pressure':'used'),'fine')
+ }
+ }catch(e){summary.textContent=e.message}
+ if(panel.isConnected)setTimeout(()=>panel.isConnected&&stats(),10000);
+ }
+ stats();add(panel,'h2','Desktop grid');add(panel,'p','Arrange windows on the current workspace in a balanced grid.','fine');
+ btn(panel,'Tile windows',async()=>{try{await api('tools',{id:'tile'});toast('Layout applied')}catch(e){toast(e.message)}});
+ add(panel,'h2','Agent tasks');let output=add(panel,'pre','Loading…');
+ const refresh=async()=>{try{output.textContent=(await api('tools',{id:'agents'})).result||'No active tasks'}catch(e){output.textContent=e.message}};
+ btn(panel,'Refresh tasks',refresh);refresh();
+ add(panel,'h2','Installed cells');shelf(apps.filter(a=>a.kind==='cell'&&where(a).includes(devices.local)));return;
+ }
+ const key='draft-'+name,form=add(panel,'form'),fields={};let draft={};try{draft=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+ function field(k,label,max,type='input',choices=[]){let wrap=add(form,'label',label),el=fields[k]=add(wrap,type);el.required=true;if(type!=='select')el.maxLength=max;for(let c of choices)add(el,'option',c).value=c;el.value=draft[k]||choices[0]||'';return el}
+ const read=()=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]));form.oninput=()=>localStorage.setItem(key,JSON.stringify(read()));
+ let save=add(form,'button','','primary');let status=add(panel,'p','','fine');
+ if(name==='Publish'){
+ field('slug','Site name',60).placeholder='my-project';field('replicas','Device copies',2,'select',Array.from({length:12},(_,i)=>String(i+1)));
+ form.append(save);save.textContent='Choose folder…';status.textContent='Choose a built site with index.html. Review all files before confirming publication.';
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{status.textContent=(await api('publish',{...read(),replicas:+fields.replicas.value})).result}catch(e){status.textContent=e.message}finally{save.disabled=false}};return;
+ }
+ field('project','Project',80);field('by','Name or team',48);field('category','Post type',10,'select',['request','offer']);field('body','What do you need or offer?',200,'textarea');save.textContent='Share with mesh';form.append(save);
+ status.textContent='Draft saved on this device. Shared posts are visible to peers.';
+ let board=add(panel,'div','','board');
+ async function refresh(){try{let v=await api('projects',{});board.replaceChildren();
+ for(let row of v.records||[]){if(!row.data?.project)continue;let item=add(board,'article','','post');add(item,'strong',row.data.project+' · '+row.category);add(item,'p',row.title);add(item,'p',row.data.by,'fine')}
+ if(!board.children.length)add(board,'p','No requests or offers yet.','fine')
+ }catch(e){status.textContent=e.message}}
+ form.onsubmit=async(e)=>{e.preventDefault();save.disabled=true;try{await api('projects',{id:'post',...read()});fields.body.value='';form.oninput();status.textContent='Saved locally. Peer delivery pending.';await refresh()}catch(e){status.textContent=e.message}finally{save.disabled=false}};
+ refresh();btn(panel,'Refresh board',refresh)
+}
+function agents(){
+ add(page,'h1','Agent tools');section('Search and inspect');add(page,'p','People and agents use the same catalog and device list. Paste a GitHub repository URL in search to find a matching package.');
+ add(page,'pre','ce-store search "vector drawing"\nce-store search https://github.com/tchx84/Flatseal\nce-store list\nce-store inventory\nce-store show cell:machine.stats');
+ section('Install and open');add(page,'p','Install shows a plan until you pass --yes. Flatpak manages desktop packages. The CE installer enforces the device’s build and capability policies. A GitHub link selects a published package. It never runs repository scripts.');
+ add(page,'pre','ce-store install flatpak:org.inkscape.Inkscape\nce-store install flatpak:org.inkscape.Inkscape --yes\nce-store open ce://app/system/files\nce-store open ce://app/flatpak/com.github.tchx84.Flatseal --on DEVICE');
+ section('Call an installed cell');add(page,'p','Check the operation and its required right. A cell can be installed without granting you permission to use it.');
+ add(page,'pre','ce cell ops machine.stats --json\nce cell call machine.stats Read null --on DEVICE')
+}
+async function launch(a,op,b,node){
+ if(op==='open'&&a.kind==='cell'){if(location.hash!==route(a)){location.hash=route(a);return}}
+ let local=where(a).includes(devices.local);node=node||(!local&&where(a)[0])||'';
+ if(op==='install')node='';
+ let old=b.textContent;b.disabled=true;b.textContent=op==='install'?'Installing…':'Opening…';
+ try{
+   let v=await api(op,{id:op==='open'&&a.kind!=='site'?uri(a):a.id,node});
+   if(op==='install'){await inventory();toast(where(a).includes(devices.local)?'Installed on '+devices.local:v.result||'Installation requested. Refresh to check status.');}
+   else if(a.kind==='cell'){let pre=$('#schema');if(pre)pre.textContent=v.result;toast('Cell operations loaded');}
+   else toast(node?'Requested on '+node:'Opening '+a.name)
+ }catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=old}
+}
+function actions(parent,a){
+ let hosts=where(a),local=hosts.includes(devices.local),buttons=add(parent,'div','','actions');
+ const openable=hosts.length||['web','craft'].includes(a.kind);
+ let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',n).value=n;chooser.value=local?devices.local:hosts[0]}
+ if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
+ if(!local&&a.kind==='flatpak')btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
+ if(!local&&['cell','app'].includes(a.kind))add(buttons,'span','Requires an isolated adapter','fine');
+}
+async function social(p,a){
+ let title=add(p,'h2','Reviews & discussion'),summary=add(p,'p','Loading…','fine'),thread=add(p,'div'),form=add(p,'form'),mode=add(form,'div','','row');
+ let by=add(mode,'input');by.required=true;by.maxLength=48;by.placeholder='Name or team';by.value=localStorage.getItem('review-by')||'';
+ let rating=add(mode,'select');rating.ariaLabel='Rating';for(let n of [0,5,4,3,2,1])add(rating,'option',n?'★'.repeat(n)+'   '+n:'Discussion').value=n;
+ let body=add(form,'textarea');body.maxLength=200;body.required=true;body.rows=3;body.placeholder='Ask a question or share your experience…';
+ let info=add(form,'p','Shared with the mesh. Names are self-reported. Keep private details out.','fine'),buttons=add(form,'div','','row'),submit=add(buttons,'button','Post','primary');
+ let parent='';let cancel=btn(buttons,'Cancel reply',()=>reply(null));cancel.hidden=true;
+ function reply(r){parent=r?.rec_id||'';rating.disabled=cancel.hidden=!!r;cancel.hidden=!r;rating.value=0;body.placeholder=r?'Reply to '+r.data.by:'Ask a question or share your experience…';body.focus()}
+ async function refresh(){
+   let rows=await api('reviews',{id:a.id});let ratings=rows.filter(x=>x.data.stars>=1&&x.data.stars<=5);
+   title.textContent='Reviews & discussion';summary.textContent=ratings.length?(ratings.reduce((n,x)=>n+Number(x.data.stars),0)/ratings.length).toFixed(1)+' ★  ·  '+ratings.length+' ratings':'No ratings yet';
+   thread.replaceChildren();
+   for(let row of rows.filter(x=>!x.data.parent||!rows.some(y=>y.rec_id===x.data.parent))){
+     let box=add(thread,'article','','post');add(box,'strong',row.data.by+(row.data.stars?'    '+'★'.repeat(Math.min(5,Math.max(0,+row.data.stars||0))):''));if(row.data.version)add(box,'small','  ·  '+row.data.version,'fine');add(box,'p',row.title);
+     btn(box,'Reply',()=>reply(row),'link');
+     for(let r of rows.filter(x=>x.data.parent===row.rec_id).reverse()){let item=add(box,'div','','reply');add(item,'strong',r.data.by);add(item,'p',r.title)}
+   }
+ }
+ form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await api('post',{id:a.id,by:by.value,body:body.value,parent,version:a.version||'',stars:+rating.value});localStorage.setItem('review-by',by.value);body.value='';reply(null);await refresh();toast('Saved to the local board. Peer delivery is best effort.')}catch(e){info.textContent=e.message}finally{submit.disabled=false}};
+ try{await refresh()}catch(e){summary.textContent=e.message}
+}
+function bytes(s){let m=/([\d.]+)\s*([kKMGT]?B)/.exec(s||'');return m?Number(m[1])*({B:1,kB:1e3,KB:1e3,MB:1e6,GB:1e9,TB:1e12}[m[2]]||0):0}
+async function packageInfo(a){
+ let p=add(page,'div','','package'),top=add(p,'div','','row'),name=add(top,'strong','Checking download…'),estimate=add(top,'span','','fine');
+ let speed=add(p,'input');speed.type='range';speed.min=1;speed.max=200;speed.value=localStorage.getItem('networkSpeed')||25;speed.setAttribute('aria-label','Estimate connection speed in Mbps');
+ let info=add(p,'p','','fine');
+ try{
+ let v=await api('estimate',{id:a.id});a.plan=v;
+ name.textContent=(v.download||'Size unavailable')+(v.runtime?' + '+v.runtime+' runtime':'')+'   ·   '+(v.disk||'Unknown')+' on disk';
+ speed.oninput=()=>{localStorage.setItem('networkSpeed',speed.value);let n=bytes(v.download)+bytes(v.runtime),t=Math.ceil(n*8/1e6/speed.value);estimate.textContent=speed.value+' Mbps · '+(t?'about '+(t>90?Math.ceil(t/60)+' min':t+' s')+' before setup':'No estimate')};speed.oninput();
+ info.textContent='User container  ·  '+v.right+'  ·  Access requires a grant';
+ if(v.installed){btn(top,'Update',()=>transaction(a,'update'));btn(top,'Uninstall',()=>transaction(a,'uninstall'))}
+ }catch(e){name.textContent=e.message;speed.hidden=true}
+}
+let running=false;
+async function transaction(a,op){
+ if(running)return toast('A package change is already running.');
+ const id=a.id,v=a.plan||await api('estimate',{id}).catch(e=>{toast(e.message)});
+ if(!v)return;
+ let dialog=$('#transaction');dialog.replaceChildren();
+ const title=({update:'Update',uninstall:'Uninstall',install:'Install'})[op];
+ add(dialog,'h2',title+' '+a.name);add(dialog,'p',op==='uninstall'?'Remove the local package and keep saved data. Other devices are unchanged.':'Download estimate · '+v.download+(v.runtime?' + '+v.runtime:'')+'   /   '+v.disk+' on disk');
+ const bar=add(dialog,'progress');bar.max=100;bar.value=0;
+ const report=add(dialog,'p','Review the command before continuing.','fine');
+ let cmd='$ flatpak '+op+' --user --assumeyes '+(op==='install'?'flathub ':'')+v.reference;
+ const log=add(dialog,'pre',cmd),row=add(dialog,'div','','row');
+ let start=btn(row,title,go,'primary'),term=btn(row,'Open terminal',()=>api('terminal',{id}).catch(e=>toast(e.message))),close=btn(row,'Cancel',()=>dialog.close());term.hidden=true;
+ dialog.oncancel=e=>{if(running)e.preventDefault()};dialog.showModal();
+ async function go(){
+ running=true;start.disabled=true;close.disabled=true;bar.removeAttribute('value');report.textContent=title+' in progress…';
+ let poll=async()=>{try{let v=await api('progress',{id});if(!running||!v.lines.length)return;term.hidden=false;log.textContent=v.lines.join('\n');log.scrollTop=log.scrollHeight;if(v.percent!=null){bar.value=v.percent;report.textContent=v.percent+'% of current step'}}catch{}};
+ let interval=setInterval(poll,700);
+ try{let result=await api(op,{id});await poll();bar.value=100;report.textContent=result.result;await inventory();if(screen.startsWith('item/'))draw()}
+ catch(e){bar.value=0;report.textContent=e.message;await poll();report.textContent=e.message}
+ finally{running=false;clearInterval(interval);close.disabled=false;close.textContent='Close';start.hidden=true}
+ }
+}
+function versions(a){
+ let panel=add(page,'div','','package');add(panel,'strong','Installed versions');
+ api('versions',{id:a.id}).then(v=>{for(let release of v.versions){if(release.active)a.version=release.version;
+ let row=add(panel,'div','','row');add(row,'span',release.label+(release.active?'   ·   Default':''));btn(row,'Play',()=>api('play',{id:a.id,version:release.version}).catch(e=>toast(e.message)));
+ if(!release.active)btn(row,'Make default',()=>api('select',{id:a.id,version:release.version}).then(draw).catch(e=>toast(e.message)))
+ }}).catch(e=>add(panel,'p',e.message,'fine'))
+}
+function guide(a){
+ let box=add(page,'div','','package'),top=add(box,'div','','row');add(top,'strong','App guide');
+ const toggle=btn(top,'',()=>{localStorage.setItem('guides',enabled()?'off':'on');draw()});
+ function enabled(){return localStorage.getItem('guides')!=='off'}
+ toggle.textContent=enabled()?'Turn off':'Enable local AI';
+ if(!enabled())return;
+ let copy=add(box,'p','Checking saved guides…'),tags=add(box,'div','','row'),status=add(box,'small','','fine');
+ const start=setTimeout(async()=>{if(!box.isConnected)return;
+ try{let v=await api('assist',{mode:'guide',id:a.id});copy.textContent=v.guide.summary+' '+v.guide.first_step;
+ status.textContent='AI-generated   ·   '+v.source;for(let tag of v.guide.tags)add(tags,'span',tag,'pill');
+ a.search+=' '+v.guide.tags.join(' ').toLowerCase()
+ }catch(e){copy.textContent=e.message}},650);
+ let form=add(box,'form'),input=add(form,'input');input.placeholder='Ask how to use '+a.name+'…';input.maxLength=500;input.required=true;
+ let send=add(form,'button','Ask locally'),answer=add(box,'p');
+ form.onsubmit=async e=>{e.preventDefault();send.disabled=true;answer.textContent='Thinking…';try{answer.textContent=(await api('assist',{mode:'ask',id:a.id,question:input.value})).answer}catch(e){answer.textContent=e.message}finally{send.disabled=false}}
+}
+function detail(a){
+ if(!a){add(page,'h1','App unavailable');return}
+ track(a);let lead=add(page,'div','','lead');icon(lead,a);
+ let text=add(lead,'div');add(text,'p',kind(a)+'   /   '+a.category,'fine');add(text,'h1',a.name);add(text,'p',a.summary);
+ if(where(a).length)add(text,'div','Installed on '+where(a).join(', '),'installed');
+ let controls=add(lead,'div');controls.id='controls';actions(controls,a);
+ if(a.kind==='flatpak')packageInfo(a);
+ if(['emberwild','spacegame'].includes(a.key))versions(a);
+ if(['flatpak','repo','web','craft','game'].includes(a.kind))guide(a);
+ if(a.kind==='repo')add(page,'p','Source listing from Debian · No installable CE package yet.','fine');
+ if(a.github?.length){
+ const url='/readme/'+a.github[0].replace('/','__')+'.png', preview=add(page,'details');
+ preview.hidden=true;add(preview,'summary','GitHub README preview');
+ const img=add(preview,'img');img.alt='Isolated capture of the project README';img.style.maxWidth='100%';img.onload=()=>{preview.hidden=false;preview.open=!a.images.length};img.src=url;
+ }
+ if(a.images.length){
+   let shots=add(page,'div','','shots');
+   for(let url of a.images){let b=btn(shots,'',()=>{$('#full').src=url;$('#lightbox').showModal()});let i=add(b,'img');i.alt=a.name+' screenshot';i.loading='lazy';i.onerror=()=>{b.remove();if(!shots.children.length)shots.textContent='Screenshots unavailable offline.'};i.src=url}
+ }
+ let tags=add(page,'div','','row');for(let t of [a.license,...(a.tags||[])].filter(Boolean).slice(0,7))add(tags,'span',t,'pill');
+ if(a.related&&pick(a.related))btn(tags,'View backend cell',()=>location.hash=route(pick(a.related)),'link');
+ if(a.ops?.length){section('Capabilities');let r=add(page,'div','','row');for(let op of a.ops)if(typeof op==='string')add(r,'span',op,'pill')}
+ if(a.kind==='cell'&&where(a).length){let pre=add(page,'pre','Open to inspect the operation schema and required rights.');pre.id='schema'}
+ let columns=add(page,'section','','split');columns.style.marginTop='28px';let reviews=add(columns,'div');social(reviews,a);
+ let tech=add(columns,'div');add(tech,'h2','Details');
+ let code=add(tech,'pre',uri(a)+'\n'+a.id);btn(tech,'Copy link',async()=>{await navigator.clipboard.writeText(uri(a));toast('Copied '+uri(a))});
+ if(a.url){let src=add(tech,'a','Publisher ↗','link');src.href=a.url;src.target='_blank';src.rel='noopener noreferrer'}
+ if(a.repo)add(tech,'p','Source · repo:'+a.repo,'fine');
+ for(let repo of a.github||[]){let link=add(tech,'a','Source · '+repo+' ↗','link');link.href='https://github.com/'+repo;link.target='_blank';link.rel='noopener noreferrer'}
+ sectionAgent(tech,a);
+}
+function sectionAgent(p,a){
+ add(p,'h3','For agents').style.marginTop='22px';
+ let lines=['ce-store show '+a.id];if(a.kind==='flatpak')lines.push('ce-store install '+a.id+' --yes');
+ if(a.kind==='cell'){lines.push('ce cell ops '+a.key);if(where(a).length)lines.push('ce cell call '+a.key+' <OP> <JSON> --on '+where(a)[0])}
+ else if(a.kind!=='repo')lines.push('ce-store open '+uri(a));add(p,'pre',lines.join('\n'));
+}
+function draw(){
+ observer?.disconnect();
+ page.replaceChildren();
+ const hash=location.hash.slice(1)||'Browse';screen=hash;nav();
+ if(hash.startsWith('item/')){try{detail(pick(decodeURIComponent(hash.slice(5))))}catch(e){add(page,'p',e.message)}return}
+ if(screen==='Agents')return agents();
+ if(['Projects','Resources','Publish','Hosted'].includes(screen))return workspace(screen);
+ if(screen==='Categories'&&!q.value){
+ add(page,'h1','Categories');
+ const grid=add(page,'div','','topics');
+ for(const [name,rows] of Object.entries(topics)){
+ let button=btn(grid,'',()=>location.hash='category/'+encodeURIComponent(name));
+ const stack=add(button,'div','','stack');for(let a of rows.filter(x=>x.icon).slice(0,3))icon(stack,a);
+ if(!stack.children.length)glyph(stack,name==='Backend cells'?'Cells':name==='Source projects'?'Sources':'Apps',30);
+ add(button,'h2',name);add(button,'p',rows.length.toLocaleString()+' entries','fine');
+ }
+ return;
+ }
+ let topic=screen.startsWith('category/')?decodeURIComponent(screen.slice(9)):'';
+ if(topic==='Architecture')topic='Architecture & engineering';
+ if(!q.value&&screen==='Browse')return home();
+ let query=q.value.trim().toLowerCase(),words=query.split(/\s+/),github=query.replace(/^https:\/\/(www\.)?github.com\//,'').replace(/\/$/,'').replace(/\.git$/,'');
+ let list=apps.filter(a=>{
+   if(query){if(/^[\w.-]+\/[\w.-]+$/.test(github))return a.github?.includes(github);return words.every(w=>a.search.includes(w))}
+   if(topic)return a.category===topic;
+   switch(screen){case 'Sources':return a.kind==='repo';case 'Games':return a.category==='Games';case 'Installed':return where(a).length;case 'ArtCraft':return ['craft','web'].includes(a.kind);case 'Cells':return a.kind==='cell';case 'Apps':return !['cell','repo'].includes(a.kind);default:return true}
+ });
+ list.sort((a,b)=>Number(b.name.toLowerCase().startsWith(query))-Number(a.name.toLowerCase().startsWith(query))||Number(!!where(b).length)-Number(!!where(a).length)||a.name.localeCompare(b.name));
+ let top=add(page,'div','','row');add(top,'h1',query?'Search results':topic||({Apps:'Applications',Cells:'Backend cells',Installed:'Installed',Sources:'Source projects'})[screen]||screen);
+ let count=add(top,'span',list.length.toLocaleString()+' entries','fine');
+ if(screen==='ArtCraft')add(page,'p','Creative applications and the CADCraft engineering suite.','fine');
+ if((screen==='Games'||topic==='Games')&&!query){let f=add(page,'div','','features');
+ feature(f,'game:emberwild','Survival sandbox','Emberwild','Explore a world of ruins and hidden vaults.');
+ feature(f,'game:spacegame','Space simulation','Spacegame','Build a factory and head into orbit.');}
+ let bar=add(page,'div','','row');bar.style.margin='18px 0';let container=add(page,'div'),more=btn(page,'Load more',append);more.id='more';
+ let rows=list,n=0,g;
+ function append(){for(let a of rows.slice(n,n+48))card(g,a);n+=48;more.hidden=n>=rows.length}
+ function render(filter){
+   rows=filter?list.filter(a=>a.category===filter):list;count.textContent=rows.length.toLocaleString()+' entries';n=0;container.replaceChildren();
+   for(let b of bar.children)b.className=b.textContent===(filter||'All')?'active':'';
+   if(!rows.length)add(container,'p',github.includes('/')?'No matching published package. This repository needs a compatible build and capability definition.':'No matches. Try another search.');
+   g=add(container,'div','','grid');append()
+ }
+ let cats=[...new Set(list.map(a=>a.category))].sort();if(cats.length>1)for(let cat of ['All',...cats])btn(bar,cat,()=>render(cat==='All'?'':cat));
+ render('');watchMore(more,append)
+}
+async function inventory(){
+ devices=await api('inventory');let missed=devices.unavailable||[];$('#machine').textContent=devices.local+' · '+apps.length.toLocaleString()+' entries'+(missed.length?' · Unavailable: '+missed.join(', '):'');
+ if(screen.startsWith('item/')){let a=pick(decodeURIComponent(screen.slice(5)));if(a&&$('#controls')){$('#controls').replaceChildren();actions($('#controls'),a);let line=$('.lead .installed');if(where(a).length){if(!line)line=add($('.lead h1').parentNode,'div','','installed');line.textContent='Installed on '+where(a).join(', ')}else line?.remove()}}
+ else draw()
+}
+$('#back').onclick=()=>{if(screen.startsWith('item/')){if(bookmark)history.back();else location.hash='Browse'}else if(q.value){q.value='';draw()}else if(history.length>1)history.back();else location.hash='Browse'};
+$('#close').onclick=()=>$('#lightbox').close();
+$('#sync').onclick=()=>inventory().catch(e=>toast(e.message));
+let timer;
+q.oninput=()=>{if(screen!=='Browse')history.replaceState(null,'','#Browse');clearTimeout(timer);timer=setTimeout(()=>{draw();scrollTo(0,0)},90)};
+window.onhashchange=()=>{
+ if(location.hash.startsWith('#item/')&&!screen.startsWith('item/'))bookmark={screen,y:scrollY,query:q.value,n:$('.discover')?.children.length||0,count:page.querySelectorAll('.tile').length};
+ const saved=bookmark?.screen===(location.hash.slice(1)||'Browse')?bookmark:null;
+ if(!location.hash.startsWith('#item/'))q.value=saved?.query||'';
+ draw();
+ if(saved){
+ const more=$('#more');while(more&&!more.hidden&&(saved.n?$('.discover')?.children.length<saved.n:page.querySelectorAll('.tile').length<saved.count))more.click();
+ bookmark=null;
+ }
+ scrollTo(0,saved?.y||0)
+};
+document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();q.focus();q.select()}};
+(async()=>{try{apps=await api('catalog');for(let a of apps){a.category=classify(a);(topics[a.category]??=[]).push(a);lookup.set(a.id,a);a.search=[a.name,a.id,a.summary,a.category,...(a.tags||[]),...(Array.isArray(a.ops)?a.ops:[]),...(a.github||[])].join(' ').toLowerCase()}draw();await inventory()}catch(e){toast(e.message)}})();
+
+
+
+
+

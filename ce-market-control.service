@@ -1,0 +1,12 @@
+[Unit]
+Description=Market app control through CE capabilities
+After=graphical-session.target
+
+[Service]
+Environment=CE_PY=/usr/local/share/ce-store/ce-py
+ExecStart=/usr/bin/python3 /usr/local/share/ce-store/app-control/serve/serve.py
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

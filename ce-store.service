@@ -1,0 +1,16 @@
+[Unit]
+Description=Market catalog and local actions
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ce-store serve
+Environment=WINIT_X11_SCALE_FACTOR=1
+Environment=GDK_SCALE=1
+Environment=CE_PY=/usr/local/share/ce-store/ce-py
+Restart=on-failure
+RestartSec=4
+Slice=app.slice
+
+[Install]
+WantedBy=default.target

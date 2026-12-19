@@ -1,0 +1,34 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -494,6 +494,17 @@
+     let mut w = match stream.try_clone() { Ok(s) => s, Err(_) => return };
+     let mut r = BufReader::new(stream);
+     while let Some(req) = read_req(&mut r) {
++        // Market serves a device-only game origin with private saves.
++        let Some(addr)=w.local_addr().ok().map(|v|v.to_string()) else {return};
++        let mut host=false; let mut origin=false;
++        for h in &req.head {
++            if let Some((key,value))=h.split_once(':') {
++                if key.eq_ignore_ascii_case("host") { if value.trim()!=addr {return} host=true; }
++                if key.eq_ignore_ascii_case("origin") { if value.trim()!=format!("http://{addr}"){return} origin=true; }
++                if key.eq_ignore_ascii_case("sec-fetch-site") && !matches!(value.trim(),"same-origin"|"none") && req.path.starts_with("/api/"){return}
++            }
++        }
++        if !host||req.upgrade||(!origin&&req.method!="GET")||req.path.starts_with("/saves") {return}
+         // a folder asked for without its trailing slash: send the browser to the slashed address, otherwise
+         // every relative URL in the page resolves one level too high
+         if !req.path.ends_with('/') && root.join(req.path.trim_start_matches('/')).is_dir() {
+@@ -557,7 +568,7 @@
+         if enc {
+             head.push_str("Content-Encoding: gzip\r\n");
+         }
+-        if is_api { head.push_str(CORS); }
++        head.push_str("Content-Security-Policy: connect-src 'self' data: blob:; frame-ancestors 'none'\r\nCross-Origin-Resource-Policy: same-origin\r\n");
+         if let Some(e) = &etag {
+             head.push_str(&format!("ETag: {e}\r\n"));
+         }
+@@ -670,3 +681,4 @@
+         let _ = fs::remove_dir_all(&root);
+     }
+ }
++

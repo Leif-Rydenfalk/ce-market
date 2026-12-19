@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Market
+Comment=Apps, cells and shared projects
+Exec=/usr/local/bin/ce-launchpad-store
+Type=Application
+Terminal=false
+Icon=system-software-install
+Categories=System;Utility;

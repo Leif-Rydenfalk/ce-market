@@ -1,0 +1,12 @@
+[Unit]
+Description=Emberwild local release on %i
+[Service]
+ExecStartPre=/usr/local/bin/ce-store prepare-game %i
+ExecStart=/usr/local/libexec/emberwild-serve 127.0.0.1:%i %h/.local/share/ce-store/games/%i
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+Environment=EW_SAVES_MAX_MB=1024
+Restart=on-failure
+[Install]
+WantedBy=default.target

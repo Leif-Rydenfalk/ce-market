@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market</title><link rel="stylesheet" href="/style.css"><script defer src="/ui.js"></script>
+</head><body><aside><h1>Market</h1><nav id="nav"></nav>
+<div id="machine" role="status">Checking devices…</div></aside>
+<main><header><button id="back" aria-label="Back">‹</button><label id="search"><svg viewBox="0 0 24 24" width="18" height="18"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" id="q" placeholder="Search apps, capabilities or a GitHub URL" autocomplete="off" aria-label="Search Market"><kbd>Ctrl K</kbd></label><button id="sync">Refresh devices</button></header>
+<div id="page" aria-live="polite">Loading catalog…</div></main>
+<div id="toast" role="status" hidden></div>
+<dialog id="lightbox"><button id="close">Close</button><img alt="Expanded screenshot" id="full"></dialog><dialog id="transaction"></dialog></body></html>

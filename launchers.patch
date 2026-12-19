@@ -1,0 +1,84 @@
+--- a/ce-launchpad-store
++++ b/ce-launchpad-store
+@@ -1,2 +1,16 @@
+ #!/bin/bash
+-exec /usr/local/bin/ce-app-window ce-win-store "Launchpad & App Store" "http://127.0.0.1:19690/store"
++set -eu
++target=http://127.0.0.1:19743/
++if [ -n "${1:-}" ]; then
++  [[ "$1" =~ ^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$ ]] || exit 2
++  target+="#item/$1"
++else
++  window=$(wmctrl -lx | awk 'tolower($3) ~ /[.]ce-win-store$/ || ($3=="ce-market-app.ce-market-app" && $5=="Market") {print $1;exit}')
++  if [ -n "$window" ]; then exec wmctrl -ia "$window"; fi
++fi
++if ! curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:19743/health; then
++  systemctl --user start ce-store.service
++  for i in {1..30}; do curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:19743/health && break; sleep .2; done
++fi
++exec /usr/local/bin/ce-app-window ce-win-store Market "$target"
++
+--- a/ce-workspace-launch
++++ b/ce-workspace-launch
+@@ -84,7 +84,7 @@
+     sleep .5
+   done
+   [ "$names" = ops,dev,comms,mesh,ai ] || exit 2
+-  classes=('^ce-ops[.]ce-ops$' '^(com[.]microsoft[.]vscode[.]com[.]microsoft[.]vscode|code[.]code|ce-os-dev-term[.].*|.*[.]ce-os-dev-term)$' '^ce-chat[.]ce-chat$' '^ce-market-app[.]ce-market-app$' '[.]ce-win-ai$')
++  classes=('^ce-ops[.]ce-ops$' '^(com[.]microsoft[.]vscode[.]com[.]microsoft[.]vscode|code[.]code|ce-os-dev-term[.].*|.*[.]ce-os-dev-term)$' '^ce-chat[.]ce-chat$' '[.]ce-win-store$' '[.]ce-win-ai$')
+   windows() {
+     local wid desk
+     wmctrl -lx | awk -v re="${classes[$1]}" 'tolower($3) ~ re {print $1, $2}' |
+@@ -100,7 +100,7 @@
+       1) if command -v code >/dev/null; then code --new-window
+          else xfce4-terminal --disable-server --class=ce-os-dev-term --title="ce-os Dev"; fi ;;
+       2) "$CE_CHAT_BIN" ;;
+-      3) "$CE_MARKET_APP_BIN" ;;
++      3) /usr/local/bin/ce-launchpad-store ;;
+       4) for _ in {1..12}; do
+            if curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:18789/; then
+              /usr/local/bin/ce-app-window ce-win-ai OpenClaw http://127.0.0.1:18789/
+@@ -230,3 +230,4 @@
+ fi
+ 
+ exit 0
++
+--- a/ce-net-browser
++++ b/ce-net-browser
+@@ -20,6 +20,21 @@
+   CE://*)   RAW_TARGET="ce://${RAW_TARGET#CE://}" ;;
+ esac
+ 
++# Preserve CE site routing and use one catalog for Market and application links.
++if [[ "$RAW_TARGET" == ce://market || "$RAW_TARGET" == ce://market/ || "$RAW_TARGET" == ce://store ]]; then
++  if [ "$RESOLVE_ONLY" -eq 1 ]; then echo http://127.0.0.1:19743/; exit 0; fi
++  exec /usr/local/bin/ce-launchpad-store
++fi
++if [[ "$RAW_TARGET" =~ ^ce://(app|market)/([a-z]+)/([a-zA-Z0-9._-]+)$ ]]; then
++  mode=${BASH_REMATCH[1]}
++  id="${BASH_REMATCH[2]}:${BASH_REMATCH[3]}"
++  if [ "$RESOLVE_ONLY" -eq 1 ]; then printf 'http://127.0.0.1:19743/#item/%s\n' "$id"; exit 0; fi
++  if [ "$mode" = app ] && [[ "$id" != cell:* ]]; then
++    /usr/local/bin/ce-store open "$id" && exit 0
++  fi
++  exec /usr/local/bin/ce-launchpad-store "$id"
++fi
++
+ REGISTRY_DIR="${CE_CELL_REGISTRY_DIR:-/run/ce-os/cell-registry}"
+ LOG_DIR="/var/log/ce-os"
+ if [ ! -w "$LOG_DIR" ]; then
+@@ -359,7 +374,8 @@
+ }
+ 
+ if [[ "$RAW_TARGET" == ce://site/* && -f /etc/ce-os/site-mesh.json ]]; then
+-  URL="$(ce-resolve "$RAW_TARGET")"
++  URL="$(ce-resolve "$RAW_TARGET" || true)"
++  if [ -z "$URL" ]; then URL="$(resolve_uri "$RAW_TARGET" || true)"; fi
+ else
+   URL="$(resolve_uri "$RAW_TARGET" || true)"
+ fi
+@@ -402,3 +418,4 @@
+ done
+ 
+ echo "[ce-net-browser] Resolved ${RAW_TARGET} -> ${URL}"
++

@@ -1,0 +1,13 @@
+[Unit]
+Description=Render indexed GitHub READMEs offline in nested containers
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ce-store capture
+Nice=16
+CPUQuota=120%
+MemoryMax=1200M
+TasksMax=200
+RuntimeMaxSec=240
+TimeoutStartSec=240
+NoNewPrivileges=yes
+UMask=0077

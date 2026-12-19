@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Market repository previews
+[Timer]
+OnStartupSec=4min
+OnUnitInactiveSec=12min
+RandomizedDelaySec=45s
+[Install]
+WantedBy=timers.target
