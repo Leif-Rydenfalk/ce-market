@@ -122,6 +122,23 @@ fn exec(c: &mut Command, file: &mut fs::File, step: &str) -> Result<()> {
             if s.success() {
                 return check();
             }
+            if bounded {
+                let reason = match s.code() {
+                    Some(124) => {
+                        "The 30-minute time limit expired. Locked downloads are still cached."
+                            .to_owned()
+                    }
+                    Some(137) | None => {
+                        "The system stopped the worker. Check available memory and try again."
+                            .to_owned()
+                    }
+                    Some(code) => {
+                        format!("Build worker exited with code {code}. See command details.")
+                    }
+                };
+                log(file, &reason)?;
+                return Err(reason);
+            }
             return Err(format!("{step} failed. See command details."));
         }
         if handling::cancelled() {

@@ -177,6 +177,9 @@ fn checkpoint(src: &Path, cache: &Path) -> Option<PathBuf> {
     Some(dir)
 }
 fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
+    let heavy = !fetch
+        && cache.file_name().and_then(|n| n.to_str()) == Some(PHOTO)
+        && src == home().join("dev/Market/storytold/photocraft");
     let mut cmd = Command::new("/usr/bin/systemd-run");
     cmd.args([
         "--user",
@@ -185,7 +188,17 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
         "-p",
         "CPUQuota=150%",
         "-p",
-        "MemoryMax=3G",
+        if heavy {
+            "MemoryMax=5500M"
+        } else {
+            "MemoryMax=3G"
+        },
+        "-p",
+        if heavy {
+            "MemorySwapMax=1G"
+        } else {
+            "MemorySwapMax=2G"
+        },
         "-p",
         "TasksMax=100",
         "/usr/bin/bwrap",
@@ -262,7 +275,7 @@ fn room(src: &Path, cache: &Path, kit: &Path, fetch: bool) -> Command {
         cmd.args([
             "build",
             "--frozen",
-            "-j2",
+            if heavy { "-j1" } else { "-j2" },
             "--config",
             r#"profile.dev.package."*".opt-level=0"#,
             "--config",
@@ -304,10 +317,16 @@ pub(super) fn compile(path: &Path, file: &mut fs::File) -> Result<String> {
         log(file, "Reusing a local compiler checkpoint · read-only")?;
     }
     let started = std::time::Instant::now();
+    let mut command = room(path, &cache, &kit, false);
+    let jobs = if command.get_args().any(|s| s == "-j1") {
+        "1 job"
+    } else {
+        "2 jobs"
+    };
     exec(
-        &mut room(path, &cache, &kit, false),
+        &mut command,
         file,
-        "cargo build --frozen · offline · unoptimized · 2 jobs · disposable output",
+        &format!("cargo build --frozen · offline · unoptimized · {jobs} · disposable output"),
     )?;
     Ok(format!(
         "Offline build passed in {:.1} s. Temporary output discarded.",
@@ -358,4 +377,19 @@ fn checkpoint_requires_a_scoped_checkout() {
         assert!(checkpoint(&home().join(path), Path::new(&key)).is_none());
     }
     assert!(checkpoint(&home().join("dev/Market/owner/repo"), Path::new("invalid")).is_none());
+}
+
+#[test]
+fn heavy_profile_requires_project_and_manifest() {
+    let app = home().join("dev/Market/storytold/photocraft");
+    for (src, cache, fetch, heavy) in [
+        (&app, PHOTO, false, true),
+        (&app, PHOTO, true, false),
+        (&app, "other", false, false),
+        (&home().join("dev/Market/other/app"), PHOTO, false, false),
+    ] {
+        let cmd = room(src, Path::new(cache), Path::new("/kit"), fetch);
+        assert_eq!(cmd.get_args().any(|s| s == "MemoryMax=5500M"), heavy);
+        assert_eq!(cmd.get_args().any(|s| s == "-j1"), heavy);
+    }
 }
