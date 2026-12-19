@@ -330,7 +330,7 @@ pub fn extras(map: &mut Map) {
             "Device activity",
             "Monitor load, storage and services",
         ),
-        ("files", "Files", "Explore local folders and search CE-Net"),
+        ("files", "Files", "Explore local folders and search ce-net"),
         ("comms", "Comms", "Messages and shared conversations"),
         ("studio", "Studio", "Build an app or site as you type"),
         ("openclaw", "OpenClaw", "Work with an AI assistant"),

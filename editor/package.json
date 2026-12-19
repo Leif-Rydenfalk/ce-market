@@ -13,14 +13,14 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "CE-Net AI is available. Project terminals require workspace trust."
+      "description": "ce-net AI is available. Project terminals require workspace trust."
     }
   },
   "contributes": {
     "commands": [
       {
         "command": "ceMarket.ask",
-        "title": "Ask CE-Net AI",
+        "title": "Ask ce-net AI",
         "category": "Market"
       },
       {

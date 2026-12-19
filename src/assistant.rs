@@ -25,12 +25,12 @@ pub(super) fn local(prompt: &str) -> Result<String, String> {
         .build()
         .post("http://127.0.0.1:19653/v1/chat/completions")
         .send_json(request)
-        .map_err(|_| "CE-Net AI is unavailable")?
+        .map_err(|_| "ce-net AI is unavailable")?
         .into_json()
         .map_err(|_| "Invalid model response")?;
     let answer = text(&result["choices"][0]["message"], "content").trim();
     if answer.is_empty() {
-        return Err("No response from CE-Net AI".into());
+        return Err("No response from ce-net AI".into());
     }
     Ok(answer.chars().take(1800).collect())
 }
@@ -135,7 +135,7 @@ pub fn help(apps: &Apps, data: &Value) -> Result<Value, String> {
         .and_then(|r| r.into_json::<Value>().ok())
         .is_some_and(|v| v["record"]["applied"] == true);
     Ok(
-        json!({"guide":guide,"source":if saved{"CE-Net AI · saved to registry"}else{"CE-Net AI · cached on device"}}),
+        json!({"guide":guide,"source":if saved{"ce-net AI · saved to registry"}else{"ce-net AI · cached on device"}}),
     )
 }
 #[test]

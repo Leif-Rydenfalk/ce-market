@@ -371,6 +371,10 @@ pub fn contain(a: &Value) -> Result<String, String> {
         if !runtime.join(&socket).exists() {
             return Err("Private display unavailable".into());
         }
+        if let Some(home)=env::var_os("HOME"){
+            let studio=PathBuf::from(home).join(".local/bin/ce-studio");
+            let _=Command::new(studio).args(["session",&display.id().to_string(),text(a,"id"),text(a,"name"),&control_name(text(a,"id"))]).status();
+        }
         if craft {
             workshop::launch(a, &runtime.join(&socket))?;
             return Ok("Closed".into());

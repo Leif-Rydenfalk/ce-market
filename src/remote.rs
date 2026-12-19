@@ -31,7 +31,7 @@ pub fn send(data: &Value) -> Result<Value, String> {
     let (id, op, ticket) = check(data)?;
     let dest = text(data, "node");
     if !node(dest) {
-        return Err("Choose a device or enter its complete CE-Net ID".into());
+        return Err("Choose a device or enter its complete ce-net ID".into());
     }
     let mut cmd = Command::new("timeout");
     cmd.args([
@@ -52,7 +52,7 @@ pub fn send(data: &Value) -> Result<Value, String> {
     let output = cmd
         .stdin(Stdio::null())
         .output()
-        .map_err(|_| "CE-Net app control is unavailable")?;
+        .map_err(|_| "ce-net app control is unavailable")?;
     let v: Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| "Destination did not answer. Check its Market before retrying.")?;
     if !output.status.success() || v["ok"] == false {
@@ -74,7 +74,7 @@ pub fn receive(apps: &Apps, data: &Value) -> Result<Value, String> {
     let (id, op, _) = check(data)?;
     let owner = text(data, "sender");
     if !node(owner) || !node(text(data, "destination")) {
-        return Err("Missing CE-Net identity".into());
+        return Err("Missing ce-net identity".into());
     }
     let a = apps
         .get(id)

@@ -35,7 +35,7 @@ fn collect(s: &str, out: &mut Groups) {
             "ce-publish" => "Site publishing",
             "defab-power" | "ce-thermal-guard" => "Device power",
             "ce-market" | "ce-market-control" | "ce-store" => "Market",
-            "ce-llama-local" | "ce-office-ai" | "ce-llm-mesh" | "ce-agent" => "CE-Net AI",
+            "ce-llama-local" | "ce-office-ai" | "ce-llm-mesh" | "ce-agent" => "ce-net AI",
             "ce-node" | "ce-door" | "ce-cap-exec" | "ce-cluster" | "ce-mesh-db" => "Mesh",
             "ce-gpu-fabric" | "ce-economy" | "defab-inference" => "Compute",
             "ce-comms" | "ce-comms-workspace" => "Comms",

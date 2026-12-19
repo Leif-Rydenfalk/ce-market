@@ -33,7 +33,7 @@ pub fn enrich(apps: &mut Apps) {
         "id":market,"kind":"repo","name":"CE Market","category":"GitHub",
         "key":"leif-rydenfalk__ce-market","tags":["rust","development"],"images":[],
         "github":["leif-rydenfalk/ce-market"],"url":"https://github.com/Leif-Rydenfalk/ce-market",
-        "summary":"Source for the Market catalog, installer and CE-Net AI assistant."
+        "summary":"Source for the Market catalog, installer and ce-net AI assistant."
     }));
     let releases = plans();
     for (name, r) in releases.as_object().unwrap() {

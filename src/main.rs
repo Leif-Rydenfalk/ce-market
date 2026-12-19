@@ -1,3 +1,5 @@
+mod agent;
+mod library;
 mod assistant;
 mod catalog;
 mod directory;
@@ -303,9 +305,9 @@ fn open_local(a: &Value) -> Result<String, String> {
         },
         "game" => games::launch(key),
         "site" => spawn("ce-net-browser", &[&format!("ce://site/{key}")]),
-        "craft" if workshop::installed(a) => spawn("/usr/local/bin/ce-store",&["contain",text(a,"id")]),
+        "craft" if workshop::installed(a) => run("app-control", &["open",&control_name(text(a,"id")),"--desktop"]),
         "web" | "craft" => spawn("xdg-open", &[text(a, "url")]),
-        "flatpak" => run("app-control", &["open", &control_name(text(a, "id"))]),
+        "flatpak" => run("app-control", &["open", &control_name(text(a, "id")), "--desktop"]),
         "app" => spawn("ce", &["app", "run", key]),
         "cell" => run("ce", &["cell", "ops", key, "--json"]),
         _ => Err("No launch adapter".into()),
@@ -615,9 +617,11 @@ fn route(
     {
         return Err("Use the local application".into());
     }
+    if matches!(url.as_str(),"/library"|"/install"|"/receive"|"/deployment"|"/build"|"/edit"|"/open"|"/cancel"|"/update"|"/uninstall"|"/terminal"){agent::owner(req)?;}
     let data: Value = serde_json::from_reader(req.as_reader()).map_err(|_| "Invalid input")?;
     let id = text(&data, "id");
     let result = match url.as_str() {
+        "/library" => library::library(&data)?,
         "/recipe" => recipes::plan(apps,id)?,
         "/compute" => remote::compute()?,
         "/deployment" => remote::send(&data)?,
@@ -734,13 +738,19 @@ fn route(
         }
         "/diagnose" => diagnosis::explain(&data)?,
         "/auto-help" => diagnosis::settings(&data)?,
-        "/copilot" => recipes::chat(resolve(apps,id)?,text(&data,"question"))?,
+        "/copilot" => {
+            agent::owner(req)?;
+            let pkg=directory::get(id);
+            let app=apps.get(id).or(pkg.as_ref()).ok_or("Select an app")?;
+            agent::chat(apps,app,text(&data,"question"),text(&data,"grant"))?
+        },
         "/assist" => assistant::help(apps, &data)?,
         "/estimate" | "/progress" | "/terminal" => {
             handling::details(resolve(apps, id)?, &url[1..])?
         }
         "/job" => handling::job(),
         "/cancel" => handling::cancel(&data)?,
+        "/install" if text(&data,"node").is_empty() => library::start(resolve(apps,id)?,"install")?,
         "/install" | "/uninstall" | "/update" | "/edit" | "/build" => {
             handling::start(resolve(apps, id)?, &url[1..], text(&data, "node"))?
         }
@@ -778,6 +788,10 @@ fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
     let op = args.first().map(String::as_str).unwrap_or("help");
     let target = args.get(1).map(String::as_str).unwrap_or("");
+    if op == "pi-turn" {
+        if let Err(e) = agent::run(target) { eprintln!("{e}"); std::process::exit(1) }
+        return;
+    }
     if op == "syntax" {
         if let Err(e) = workshop::syntax(target) {
             eprintln!("{e}");
@@ -870,5 +884,15 @@ mod tests {
         assert_eq!(d["open"], json!(["/usr/local/bin/ce-store", "contain", id]));
         assert!(d.get("args").is_none());
         assert!(control_name(&"a".repeat(130)).len() <= 64);
+    }
+}
+
+#[test]
+fn brand_is_lowercase(){
+    for file in ["ui/ui.js","editor/extension.js","editor/package.json","src/agent.rs","src/market-agent.mjs","src/assistant.rs","src/catalog.rs","src/health.rs","src/recipes.rs","src/remote.rs","src/workshop.rs"] {
+        let s=std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        for word in s.as_bytes().windows(6){
+            if word.eq_ignore_ascii_case(b"ce-net"){assert_eq!(word,b"ce-net","{file}");}
+        }
     }
 }
