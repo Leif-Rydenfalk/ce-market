@@ -27,3 +27,5 @@ dialog textarea{display:block;width:100%;margin:12px 0}
 
 .art.maker{background:#18251f}.art.maker img{opacity:.43}.art.maker .makerName{font:650 24px/1.1 system-ui;letter-spacing:-.8px;margin:14px 0 0;color:white;text-shadow:0 1px 9px #0006}.art.maker svg{display:none}
 .detail .art.maker .makerName{font-size:32px}.tile .art.goods{background:white}.detail .row small{font-size:12px}
+
+.top .foreman{background:#eef3ef;border:none;color:#1c573d;padding:7px 11px;margin:7px 8px 0 0;font-size:13px}

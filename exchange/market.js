@@ -164,6 +164,7 @@ function detail(r,tab,records){
   button(actions,'Customize request',()=>quote(r));
  }
  if(tab!=='Apps')prepare(actions,r);
+ foremanButton(actions,tab,r);
  if(tab==='Goods'&&r[0].startsWith('r')&&r[9]?.mode==='fixed')button(actions,'Buy',()=>{popup('Review purchase');el(panel,'p',r[2]+' · '+r[4]);action(panel,'Confirm order','buy_now',()=>({listing:r[0].slice(1),quantity:1}),'Order recorded')});
  if(source(r))link(actions,tab==='Apps'?'View on Flathub':tab==='SaaS'?'Visit provider':'View source',source(r));
  if(tab==='Hardware'){
@@ -179,7 +180,7 @@ function detail(r,tab,records){
   const provider=el(side,'section','','provider');
   el(provider,'small',tab==='Manufacturers'?'Directory source':'Provided by');el(provider,'strong',r[3]);
   if(r[9]?.seller_id||r[9]?.by)button(provider,'Message provider',()=>message(r[9].seller_id||r[9].by,r[2]));
-  if(r[0].startsWith('s'))link(provider,'Message Foreman','https://ce-net.com/foreman/');
+  
   if(r[8])link(provider,tab==='Goods'?'Product photo':'Reference image',r[8]);
  }
  if(tab==='Capabilities')el(side,'pre',JSON.stringify({method:'tools/call',params:{name:r[2],arguments:{}}},null,2));
@@ -217,7 +218,7 @@ async function draw(){
    const b=button(rail,title,()=>{group=groupName;paint()});b.style.backgroundImage='linear-gradient(75deg,#061910c9,transparent),url(https://ce-net.com/assets/'+asset+'.jpg)'
   }
  }
- if(tab==='Services')link(heading,'Ask Foreman about another service','https://ce-net.com/foreman/');
+ if(['Services','Capabilities','Goods','Manufacturers'].includes(tab))foremanButton(heading,tab);
  if(tab==='Manufacturers')link(heading,'Explore the manufacturing map','https://ce-net.com/factories/');
  if(tab==='Goods')link(heading,'Apple US · check live stock','https://www.apple.com/shop/refurbished/mac');
  const filters=el(view,'div','','row'),content=el(view,'section');
@@ -299,6 +300,45 @@ async function getIt(r){
   setTimeout(()=>watch(15000),5000)
  }catch{
   status.textContent='No quote confirmed. Check your requests before retrying.';
-  if(status.isConnected){link(panel,'Open Foreman','https://ce-net.com/foreman/');if(embedded)prepare(panel,r)}
+  if(status.isConnected){foremanButton(panel,location.hash.slice(1).split('/')[0],r);if(embedded)prepare(panel,r)}
  }
+}
+
+function foremanButton(parent,tab,r){
+ const b=button(parent,'Chat with Foreman',async()=>{
+  if(embedded){
+   b.disabled=true;
+   try{
+    const response=await fetch('/foreman',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:r&&!r[0].startsWith('r')?r[0]:'',catalog:tab})});
+    if(!response.ok||(await response.json()).thread!=='foreman')throw Error();
+    b.textContent='Open Foreman in Comms'
+   }catch{b.textContent='Retry opening Comms'}
+   finally{b.disabled=false}
+   return
+  }
+  popup('Foreman');
+  if(location.origin!=='https://ce-net.com'){el(panel,'p','A signed ce-net session is required to send a private message.');return}
+  const history=el(panel,'section');
+  async function sync(){
+   const res=await fetch('/foreman/api/messages');
+   if(!res.ok)throw Error();
+   const data=await res.json();history.replaceChildren();
+   for(const entry of (data.messages||[]).slice(0,8).reverse()){
+    el(history,'p',entry.body||entry.text);el(history,'strong',entry.answer||entry.state)
+   }
+  }
+  try{await sync()}catch{el(history,'p','Sign in to your Foreman account to connect.');return}
+  if(!history.isConnected)return;
+  const note=el(panel,'textarea');note.rows=4;note.maxLength=4000;note.value=r?'About '+r[2]+' — ':'';
+  const send=button(panel,'Send privately',async()=>{
+   if(!note.value.trim())return;
+   send.disabled=true;
+   try{
+    const res=await fetch('/foreman/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:note.value})});
+    if(!res.ok||!(await res.json()).id)throw Error();
+    note.value='';await sync();send.disabled=false
+   }catch{el(history,'p','Delivery unconfirmed. Check your inbox before sending again.')}
+  },'primary');
+  button(panel,'Refresh',()=>sync().catch(()=>el(history,'p','Inbox unavailable')))
+ },'foreman')
 }
