@@ -1,5 +1,6 @@
 use super::*;
-const GAMES: [(&str, u16); 2] = [("emberwild", 19751), ("spacegame", 19752)];
+const GAMES: [(&str, u16); 3] = [("emberwild", 19751), ("spacegame", 19752), ("spacegame-4fb0cdf", 19755)];
+const LIVE_EMBERWILD:&str="https://play.ce-net.com/emberwild/";
 pub fn launch(key: &str) -> Result<String, String> {
     // Ridgeworks serves its own WebSocket campaign on loopback.
     if key == "ridgeworks" {
@@ -92,13 +93,17 @@ pub fn versions(key: &str, op: &str, version: &str) -> Result<Value, String> {
                 "emberwild",
             ),
             ("c191f62", "0.53.45 · c191f62", 19754, "emberwild-c191f62"),
+            ("live","Latest public game · Online",0,""),
         ],
-        "spacegame" => vec![("a3058f0", "0.1.0 · a3058f0", 19752, "spacegame")],
+        "spacegame" => vec![
+            ("a3058f0", "0.1.0 · a3058f0", 19752, "spacegame"),
+            ("4fb0cdf", "0.7.0 · 4fb0cdf", 19755, "spacegame-4fb0cdf"),
+        ],
         _ => return Err("No packaged versions".into()),
     };
     let entries: Vec<_> = list
         .into_iter()
-        .filter(|v| root().join("games").join(v.3).join("index.html").is_file())
+        .filter(|v| v.0=="live" || root().join("games").join(v.3).join("index.html").is_file())
         .collect();
     let pref = PathBuf::from(env::var_os("HOME").ok_or("No home")?)
         .join(".config/ce-store")
@@ -112,7 +117,7 @@ pub fn versions(key: &str, op: &str, version: &str) -> Result<Value, String> {
         .0;
     if op == "versions" {
         return Ok(
-            json!({"versions":entries.iter().map(|v|json!({"version":v.0,"label":v.1,"active":v.0==active})).collect::<Vec<_>>()}),
+            json!({"versions":entries.iter().map(|v|json!({"version":v.0,"label":v.1,"active":v.0==active,"online":v.0=="live"})).collect::<Vec<_>>()}),
         );
     }
     let build = entries
@@ -129,7 +134,7 @@ pub fn versions(key: &str, op: &str, version: &str) -> Result<Value, String> {
             Ok(json!({"active":version}))
         }
         "play" => {
-            let url = format!("http://127.0.0.1:{}/", build.2);
+            let url = if build.0=="live"{LIVE_EMBERWILD.to_owned()}else{format!("http://127.0.0.1:{}/", build.2)};
             spawn("xdg-open", &[&url])?;
             Ok(json!({"version":version}))
         }
@@ -163,4 +168,13 @@ pub fn prepare(port: &str) -> std::io::Result<()> {
         std::os::unix::fs::symlink(from, to)?;
     }
     Ok(())
+}
+
+#[test]
+fn public_game_channels(){
+ let v=versions("emberwild","versions","").unwrap();
+ assert!(v["versions"].as_array().unwrap().iter().any(|v|v["version"]=="live"&&v["online"]==true));
+ assert!(versions("spacegame","play","live").is_err());
+ assert!(versions("emberwild","play","https://example.org/").is_err());
+ assert_ne!(GAMES[1].1,GAMES[2].1);
 }

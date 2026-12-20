@@ -4,7 +4,8 @@ build:
 test:
 	cargo test --locked
 index: build
-	mkdir -p target/market
+	mkdir -p target/market/games
+	cp -R games/spacegame-4fb0cdf target/market/games/
 	cp ui/index.html ui/ui.js ui/style.css target/market/
 	CE_STORE_DIR=target/market target/release/ce-store index >target/market/catalog.next
 	mv target/market/catalog.next target/market/catalog.json

@@ -186,7 +186,7 @@ fn inventory(apps: &Apps) -> Value {
     }
     for a in apps
         .values()
-        .filter(|v| v["kind"] == "site" || v["kind"] == "game")
+        .filter(|v| v["kind"] == "site" || (v["kind"] == "game"&&v["onlineOnly"]!=true))
     {
         record(text(a, "id").into(), &host);
     }

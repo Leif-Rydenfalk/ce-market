@@ -267,13 +267,16 @@ pub fn extras(map: &mut Map) {
             "Build a factory on an alien planet and fly into orbit.",
         ),
     ] {
-        if super::root()
-            .join("games")
-            .join(key)
-            .join("index.html")
-            .is_file()
-        {
-            insert(map, "game", key, name, sub, "Games");
+        if key=="emberwild" || ["spacegame","spacegame-4fb0cdf"].iter().any(|dir|super::root().join("games").join(dir).join("index.html").is_file()){
+            let id=insert(map,"game",key,name,sub,"Games");
+            let game=map.get_mut(&id).unwrap();
+            game["github"]=json!([format!("leif-rydenfalk/{key}")]);
+            game["url"]=json!(format!("https://github.com/Leif-Rydenfalk/{key}"));
+            game["channel"]=json!(if key=="emberwild"{"live"}else{"4fb0cdf"});
+            if key=="spacegame" && super::root().join("games/spacegame-4fb0cdf/index.html").is_file(){
+                game["version"]=json!("0.7.0");
+            }
+            game["onlineOnly"]=json!(key=="emberwild"&&!["emberwild","emberwild-c191f62"].iter().any(|dir|super::root().join("games").join(dir).join("index.html").is_file()));
         }
     }
     for (key, summary) in [

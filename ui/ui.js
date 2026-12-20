@@ -591,7 +591,7 @@ function actions(parent,a){
    btn(buttons,current.state==='cancelling'?'Cancelling…':'View download',()=>{if(!task.open)activity.click()},'primary');
    return
  }
- const openable=hosts.length||a.kind==='web'||(a.kind==='craft'&&!a.nativeBytes);
+ const openable=hosts.length||a.onlineOnly||a.kind==='web'||(a.kind==='craft'&&!a.nativeBytes);
  let chooser;if(hosts.length>1){chooser=add(buttons,'select');chooser.ariaLabel='Device';for(let n of hosts)add(chooser,'option',deviceLabel(n)).value=n;chooser.value=local?devices.local:hosts[0]}
  if(openable)btn(buttons,a.kind==='game'?'Play':a.kind==='craft'&&!hosts.length?'Visit publisher':a.kind==='web'?'Open in browser':'Open',e=>launch(a,'open',e.currentTarget,chooser?.value),'primary');
  if(!local&&installable(a))btn(buttons,hosts.length?'Install locally':'Install',()=>transaction(a,'install'),openable?'':'primary');
@@ -840,9 +840,9 @@ async function pollTask(){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&task.open)task.close()});
 function versions(a){
- let panel=add(page,'div','','package');add(panel,'strong','Installed versions');
+ let panel=add(page,'div','','package');add(panel,'strong','Versions');
  api('versions',{id:a.id}).then(v=>{for(let release of v.versions){if(release.active)a.version=release.version;
- let row=add(panel,'div','','row');add(row,'span',release.label+(release.active?'   ·   Default':''));btn(row,'Play',()=>api('play',{id:a.id,version:release.version}).catch(e=>toast(e.message)));
+ let row=add(panel,'div','','row');add(row,'span',release.label+(release.active?'   ·   Default':''));btn(row,release.online?'Play online':'Play',()=>api('play',{id:a.id,version:release.version}).catch(e=>toast(e.message)));
  if(!release.active)btn(row,'Make default',()=>api('select',{id:a.id,version:release.version}).then(draw).catch(e=>toast(e.message)))
  }}).catch(e=>add(panel,'p',e.message,'fine'))
 }
