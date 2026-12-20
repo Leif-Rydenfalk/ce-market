@@ -101,6 +101,36 @@ function action(p,label,name,args,receipt){
    }catch(e){note.textContent='No confirmation. Check your account before resubmitting. '+e.message}
  },'primary');return b
 }
+async function desktopQuote(data){
+ const res=await fetch('/quotes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const v=await res.json();if(!res.ok||v.error)throw Error(v.error||'Quote history unavailable');
+ return v
+}
+function quoteHistory(){
+ popup('My quotes');
+ const status=el(panel,'p','Reading requests…'),list=el(panel,'div');
+ const refresh=button(panel,'Refresh',()=>read(true));
+ async function read(sync){
+  refresh.disabled=true;
+  try{
+   const rows=embedded?(await desktopQuote({op:sync?'refresh':'list'})).items:(await (await fetch('/foreman/api/work')).json()).work;
+   if(!Array.isArray(rows))throw Error('Sign in to read your quotes.');
+   list.replaceChildren();
+   status.textContent=rows.length?'A quote does not place an order.':'No saved requests yet.';
+   for(const row of (embedded?rows.slice().reverse():rows)){
+    const item=el(list,'article','','notice');
+    el(item,'strong',row.quote?'Quote received':row.state||'Pending');
+    el(item,'p',row.what);
+    el(item,'small','Quantity '+(row.qty||1));
+    if(row.quote)el(item,'p',String(row.quote));
+    if(row.state==='unconfirmed')el(item,'p','No receipt yet. Refresh to check before submitting again.')
+   }
+  }catch(e){status.textContent=e.message}
+  finally{refresh.disabled=false}
+ }
+ read(false)
+}
+if(embedded||location.origin==='https://ce-net.com')button($('header'),'My quotes',quoteHistory,'quotes');
 function quote(r){
  popup('Request a quote');
  el(panel,'p',r[2]);el(panel,'small','Send specifications to ce-net for review. This does not place an order.');
@@ -109,7 +139,7 @@ function quote(r){
  const contact=input(panel,'Contact for reply','Email or ce-net handle');
  const details=el(panel,'textarea');details.placeholder='Material, finish or timing';details.rows=3;
  const body=()=>({what:[r[2],source(r),r[1],r[7],r[4],amount.value+' units',details.value].filter(Boolean).join(' · '),where:destination.value,contact:contact.value});
- const send=action(panel,'Send quote request','request',body,'Request received');
+ const send=(embedded||location.origin==='https://ce-net.com')?button(panel,'Send quote request',()=>getIt(r,Number(amount.value),[destination.value,contact.value,details.value].join(' · ')),'primary'):action(panel,'Send quote request','request',body,'Request received');
  const validate=()=>send.disabled=!amount.checkValidity()||!amount.value||!destination.value.trim()||!contact.value.trim();
  for(const field of [amount,destination,contact])field.oninput=validate;
  validate();
@@ -272,15 +302,23 @@ function message(to,title){
  send.disabled=true;field.oninput=()=>send.disabled=!field.value.trim()
 }
 const inquiries=new Map();
-async function getIt(r){
+async function getIt(r,qty=1,notes=''){
  popup('Get it · '+r[2]);
- const item=r[0],what=[r[2],r[3],r[1],source(r),item,'Quantity 1. Please quote only.'].filter(Boolean).join(' · ');
+ const catalog=location.hash.slice(1).split('/')[0],item=JSON.stringify([catalog,r[0],qty,notes]);
+ const what=['[Market '+catalog+' · '+r[0]+']',r[2],r[3],source(r),'Quantity '+qty+'. Please quote only.',notes].filter(Boolean).join(' · ');
  const status=el(panel,'p','Requesting a quote. No order or payment will be made.');
  if(inquiries.has(item)){status.replaceWith(inquiries.get(item));return}
  inquiries.set(item,status);
  try{
+  if(embedded){
+   if(r[0].startsWith('r')){status.textContent='Use the provider listing to confirm availability.';foremanButton(panel,catalog,r);return}
+   const receipt=await desktopQuote({op:'request',catalog,id:r[0],qty,notes});
+   status.textContent=receipt.quote?String(receipt.quote):receipt.id?'Saved in My quotes. Kindly will post the reply in Comms.':'No receipt yet. Check My quotes before requesting again.';
+   if(status.isConnected)button(panel,'My quotes',quoteHistory);
+   inquiries.delete(item);return
+  }
   const signed=location.origin==='https://ce-net.com';
-  const data=signed?await (await fetch('/foreman/api/work',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({what,qty:1})})).json():await rpc('request',{what},true);
+  const data=signed?await (await fetch('/foreman/api/work',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({what,qty})})).json():await rpc('request',{what},true);
   const id=data.request_id||data.id;
   if(!id||data.ok===false)throw Error('No receipt.');
   status.textContent='Quote requested. You can close this dialog.';
@@ -298,8 +336,9 @@ async function getIt(r){
    setTimeout(()=>watch(Math.min(900000,delay*2)),delay)
   };
   setTimeout(()=>watch(15000),5000)
- }catch{
-  status.textContent='No quote confirmed. Check your requests before retrying.';
+ }catch(error){
+  if(embedded)inquiries.delete(item);
+  status.textContent=embedded?error.message:'No quote confirmed. Check your requests before retrying.';
   if(status.isConnected){foremanButton(panel,location.hash.slice(1).split('/')[0],r);if(embedded)prepare(panel,r)}
  }
 }
