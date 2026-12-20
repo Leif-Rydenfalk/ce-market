@@ -44,6 +44,12 @@ Circuits:'M12 20H33L37 15L44 25L51 15L58 25L64 20H86V68H60M42 68H12V20M42 56V80M
 Parts:'M50 7L87 27V67L50 87L13 67V27ZM13 27L50 48L87 27M50 48V87M31 17L69 38V57L50 67M31 37V57L50 67M31 57L50 47',
 Apps:'M10 15H90V77H10ZM10 29H90M16 22H21M26 22H30M37 42L25 53L37 64M63 42L75 53L63 64M55 39L45 67',
 Logistics:'M8 25H60V65H30M16 65H8V25M60 40H78L92 55V65H83M69 65H60M30 65A7 7 0 1 1 16 65A7 7 0 1 1 30 65M83 65A7 7 0 1 1 69 65A7 7 0 1 1 83 65'}
+// The desktop image includes ce-net photography for disconnected devices.
+function bundledPhoto(url){
+ if(!embedded)return;
+ const match=/^https:\/\/ce-net\.com\/assets\/([a-z0-9-]+(?:\/[a-z0-9-]+)?)\.jpg$/.exec(url);
+ if(match)return '/images/exchange-'+match[1].replace('/','-')+'.webp'
+}
 function image(p,r){
  const art=el(p,'div','','art'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
  art.style.setProperty('--wash',['#e2eee9','#f5ebde','#e3ebf4','#f4e4de','#e9e4f4'][r[2].length%5]);
@@ -57,7 +63,9 @@ function image(p,r){
   art.classList.add('maker');
   el(art,'strong',r[2].replace(/\.(com|net|cc)$/, ''),'makerName')
  }
- if(typeof url==='string'&&/^https:\/\//.test(url)){const img=el(art,'img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.onload=()=>svg.remove();img.onerror=()=>img.remove();img.src=url}
+ if(typeof url==='string'&&/^https:\/\//.test(url)){const img=el(art,'img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.onload=()=>svg.remove();const local=bundledPhoto(url);
+  img.onerror=()=>{if(local&&img.getAttribute('src')===local)img.src=url;else img.remove()};
+  img.src=local||url}
  el(art,'span',r[1])
 }
 function tile(p,r,tab){
@@ -263,7 +271,11 @@ async function draw(){
  if(tab==='Hardware'){
   const rail=el(view,'section','','rail');
   for(const [title,asset,groupName] of [['PCBs','solutions/head-v2-cm3-carrier','PCBs'],['Machines','work/real-vs-twin-pick','Machines'],['3D printing','work/print-frame','Parts']]){
-   const b=button(rail,title,()=>{group=groupName;paint()});b.style.backgroundImage='linear-gradient(75deg,#061910c9,transparent),url(https://ce-net.com/assets/'+asset+'.jpg)'
+   const b=button(rail,title,()=>{group=groupName;paint()});
+   const source='https://ce-net.com/assets/'+asset+'.jpg',local=bundledPhoto(source);
+   const paintRail=url=>{b.style.backgroundImage='linear-gradient(75deg,#061910c9,transparent),url('+url+')'};
+   paintRail(local||source);
+   if(local){const probe=new Image();probe.onerror=()=>paintRail(source);probe.src=local}
   }
  }
  if(['Services','Capabilities','Goods','Manufacturers'].includes(tab))foremanButton(heading,tab);
