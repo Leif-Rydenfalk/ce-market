@@ -108,25 +108,43 @@ async function desktopQuote(data){
 }
 function quoteHistory(){
  popup('My quotes');
- const status=el(panel,'p','Reading requests…'),list=el(panel,'div');
- const refresh=button(panel,'Refresh',()=>read(true));
- async function read(sync){
-  refresh.disabled=true;
+ const bar=el(panel,'div','','quoteBar'),status=el(bar,'p','Reading requests…');
+ const refresh=button(bar,'Refresh',()=>read(true));
+ const list=el(panel,'section','','quoteList');
+ let reading=false;
+ const date=ts=>ts?new Date(ts>1e12?ts:ts*1000).toLocaleString():'';
+ async function read(sync,id){
+  if(reading)return;
+  reading=refresh.disabled=true;
+  if(sync)status.textContent='Checking Foreman…';
   try{
-   const rows=embedded?(await desktopQuote({op:sync?'refresh':'list'})).items:(await (await fetch('/foreman/api/work')).json()).work;
+   const rows=embedded?(await desktopQuote({op:sync?'refresh':'list',id})).items:(await (await fetch('/foreman/api/work',{cache:'no-store'})).json()).work;
    if(!Array.isArray(rows))throw Error('Sign in to read your quotes.');
    list.replaceChildren();
-   status.textContent=rows.length?'A quote does not place an order.':'No saved requests yet.';
-   for(const row of (embedded?rows.slice().reverse():rows)){
-    const item=el(list,'article','','notice');
-    el(item,'strong',row.quote?'Quote received':row.state||'Pending');
+   status.textContent=rows.length?'Quotes only · no orders placed':(embedded&&!sync?'No saved requests yet. Refresh to check Foreman.':'No requests found.');
+   const sorted=rows.slice().sort((a,b)=>(b.received||b.created||0)-(a.received||a.created||0));
+   for(const row of sorted){
+    const item=el(list,'article','','quoteRow');
+    const history=Array.isArray(row.previous)?row.previous:[];
+    const header=el(item,'div','','quoteBar');
+    el(header,'strong',row.quote?(history.length?'Revised quote · v'+(history.length+1):'Quote received'):row.state||'Pending','quoteStatus');
+    el(header,'small',date(row.received||row.created));
     el(item,'p',row.what);
     el(item,'small','Quantity '+(row.qty||1));
-    if(row.quote)el(item,'p',String(row.quote));
-    if(row.state==='unconfirmed')el(item,'p','No receipt yet. Refresh to check before submitting again.')
+    if(row.quote)el(item,'p',String(row.quote),'quoteAnswer');
+    if(history.length){
+     const details=el(item,'details');
+     el(details,'summary','Earlier quotes ('+history.length+')');
+     for(const [i,prev] of history.entries()){
+      el(details,'small','v'+(i+1)+' · '+date(prev.received));
+      el(details,'p',String(prev.quote))
+     }
+    }
+    if(row.state==='unconfirmed')el(item,'p','No receipt yet. Refresh to check before submitting again.');
+    if(embedded&&row.id)button(item,'Check this request',()=>read(true,row.id));
    }
-  }catch(e){status.textContent=e.message}
-  finally{refresh.disabled=false}
+  }catch(e){if(!embedded)list.replaceChildren();status.textContent=e.message}
+  finally{reading=refresh.disabled=false}
  }
  read(false)
 }
