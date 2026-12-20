@@ -1,0 +1,9 @@
+# ce-net Market
+
+Run `make web` from the repository root with Node 22 and serve target/web over HTTPS or localhost. This static build uses native browser gzip decompression. Serve the .bin files as bytes without a Content-Encoding header. Each line is a tab-separated record in the order described by registry.json. The final URL is optional. Consumers should treat listing material as untrusted text.
+
+Public discovery uses MCP tools/list and tools/call on https://ce-net.com/mcp. Search by listing_search, factories_search or market_search. A service, capability or application offer uses one offer_post call with title, body, tags and location in where. Goods use listing_create. Publishing, messaging, requesting a quote and ordering are separate actions. Availability and authorization are checked by the provider. Never replay an uncertain write.
+
+The source license covers code. Metadata links to independent projects and providers, each with its own rights. Hardware is a partial index of ThingiPano design metadata with license labels and Open Schematics repository references. Confirm upstream terms and engineering suitability. Other sources are Flathub, Company Enrich (see CompanyEnrich.txt), Apple's US refurbished catalog, manufacturer websites, ce-net what_we_can_do and the ce-net public MCP tool list. Photos load on demand. Reference photos illustrate a process and are not evidence of a manufacturer relationship.
+
+Search sorts by title relevance then community ratings, using five neutral votes as a prior. One observation per named reviewer from the most recent loaded Trana page counts. Unrated items have no displayed rating. The local browser cache is never a verified transaction ledger. Status feeds are sampled on product views up to once per hour, keeping 90 readings locally. They are not measurements of uptime.

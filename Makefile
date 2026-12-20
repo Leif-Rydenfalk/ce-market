@@ -11,3 +11,11 @@ index: build
 	mv target/market/catalog.next target/market/catalog.json
 run: index
 	CE_STORE_DIR=target/market target/release/ce-store serve
+
+.PHONY: web test-web
+test-web:
+	node --check exchange/market.js
+	node --test tests/registry.mjs
+web: test-web
+	mkdir -p target/web
+	cp exchange/*.bin exchange/*.txt exchange/index.html exchange/market.css exchange/*.js exchange/registry.json target/web/

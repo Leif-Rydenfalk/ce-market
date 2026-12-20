@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "encoding": "gzip UTF-8 TSV",
+  "columns": [
+    "id",
+    "category",
+    "name",
+    "creator",
+    "licenseOrSource",
+    "description",
+    "tags",
+    "formats",
+    "previewPath",
+    "sourceURL (goods, manufacturers, services)"
+  ],
+  "sources": {
+    "t": "https://www.thingiverse.com/thing:",
+    "g": "https://github.com/",
+    "a": "https://flathub.org/apps/",
+    "v": "https://",
+    "c": "https://ce-net.com/mcp"
+  },
+  "previewBase": "https://cdn.thingiverse.com/",
+  "files": {
+    "hardware.bin": {
+      "designs": 157540,
+      "unverifiedRepositories": 29892
+    },
+    "apps.bin": {
+      "count": 3410
+    },
+    "companies.bin": {
+      "domains": 500
+    },
+    "capabilities.bin": {
+      "tools": 305
+    },
+    "goods.bin": {
+      "count": 204
+    },
+    "manufacturers.bin": {
+      "count": 17
+    },
+    "services.bin": {
+      "count": 17
+    }
+  },
+  "MCP": "https://ce-net.com/mcp",
+  "tools": [
+    "listing_search",
+    "market_search",
+    "factories_search",
+    "node_list",
+    "node_create",
+    "node_reply",
+    "request",
+    "buy_now",
+    "offer_post",
+    "listing_create",
+    "request_status",
+    "request_reply",
+    "dm_say",
+    "order_status"
+  ]
+}
