@@ -276,6 +276,16 @@ function searchRows(records,group,term,tab){
  const other=large?rest:rankMatches(rest,term);
  return exact.concat(titles,prefix,other)
 }
+// Source links may contain credentials, tracking fields or private fragments.
+// Only retain the origin and path. Incomplete links also stay local.
+function directoryQuery(value){
+ const term=value.trim();
+ if(!/^https?:/i.test(term))return {text:value,localOnly:false};
+ try{
+  const url=new URL(term);
+  return {text:url.origin+url.pathname,localOnly:true}
+ }catch{return {text:'',localOnly:true}}
+}
 async function draw(){
  const mark=++epoch;
  const [path,params]=location.hash.slice(1).split('?'),[raw,key]=path.split('/'),tab=tabs.includes(raw)?raw:'Hardware';
@@ -316,10 +326,15 @@ async function draw(){
  data=await catalog(tab);if(mark!==epoch)return;
  const categories=tab==='Hardware'?['All','PCBs','Machines','Circuits','Tools','Electronics','Parts']:tab==='Apps'?['All',...new Set(data.records.map(x=>x[6]).filter(Boolean))]:['Services','Manufacturers'].includes(tab)?['All',...new Set(data.records.map(x=>x[1]))]:[];
  function paint(){
-  const term=q.value.trim().toLowerCase();
-  history.replaceState(null,'','#'+tab+'?'+new URLSearchParams({q:q.value,category:group}));
+  const {text,localOnly}=directoryQuery(q.value);
+  const term=text.trim().toLowerCase();
+  history.replaceState(null,'','#'+tab+'?'+new URLSearchParams({q:text,category:group}));
   filters.replaceChildren();content.replaceChildren();
   for(const name of categories)button(filters,name,()=>{group=name;paint()},name===group?'selected':'');
+  if(localOnly&&!term){
+   stats.textContent='Enter a complete source link.';
+   return
+  }
   const matches=searchRows(data.records,group,term,tab);
   if(!term&&(tab==='Goods'||tab==='Manufacturers')){
    const counts=new Map(),rounds=new Map();
@@ -339,7 +354,7 @@ async function draw(){
   }
   const io=new IntersectionObserver(entries=>{if(!more.isConnected){io.disconnect();return}if(entries.some(e=>e.isIntersecting))next()},{rootMargin:'320px'});
   io.observe(more);next();
-  if(tools[tab])setTimeout(()=>{if(content.isConnected&&grid.isConnected)live(tab,term,content)},350);
+  if(tools[tab]&&!localOnly)setTimeout(()=>{if(content.isConnected&&grid.isConnected)live(tab,term,content)},350);
   else if(!matches.length)el(content,'p','No matches. Try a different category or keyword.')
  }
  let timer;q.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(mark===epoch)paint()},180)};paint()
@@ -349,7 +364,7 @@ function refresh(){window.scrollTo(0,0);draw().catch(e=>{el(view,'p',e.message);
 addEventListener('message',e=>{
  if(!embedded||e.origin!==location.origin||e.source!==parent||typeof e.data?.query!=='string')return;
  const tab=location.hash.slice(1).split(/[/?]/)[0];
- history.replaceState(null,'','#'+tab+'?q='+encodeURIComponent(e.data.query));refresh()
+ history.replaceState(null,'','#'+tab+'?q='+encodeURIComponent(directoryQuery(e.data.query).text));refresh()
 });
 addEventListener('hashchange',refresh);refresh()
 

@@ -19,12 +19,13 @@ class Element {
 }
 function browser(){
  const view=new Element(),location={hash:''};
+ const scheduled=[];
  const ctx=vm.createContext({
   document:{querySelector:s=>s==='#view'?view:new Element(),createElement:()=>new Element(),body:{dataset:{}}},
-  self:null,top:null,location,URLSearchParams,Response,DecompressionStream,
+  self:null,top:null,location,URLSearchParams,URL,Response,DecompressionStream,
   history:{pushState(_,title,hash){location.hash=hash},replaceState(_,title,hash){location.hash=hash}},
   fetch:async file=>new Response(read(file)),IntersectionObserver:class{observe(){}disconnect(){}},
-  bundledPhoto:()=>'',setTimeout(){},image(){},foremanButton(){},
+  bundledPhoto:()=>'',setTimeout(fn){scheduled.push(fn)},image(){},foremanButton(){},
   refresh:()=>ctx.draw(),detail:r=>{ctx.opened=r}
  });
  vm.runInContext(read('quality.js').toString(),ctx);
@@ -37,8 +38,19 @@ function browser(){
   await ctx.draw();
   return tiles()
  }
- return {ctx,location,view,tiles,search}
+ return {ctx,location,view,tiles,search,scheduled}
 }
+test('pasted links stay local and discard private URL fields before recording history',async()=>{
+ const {ctx,location,scheduled,search}=browser();
+ const results=await search('Services','https://example:sample@ce-net.com/print/?private=example#test');
+ assert.equal(scheduled.length,0);
+ assert.equal(new URLSearchParams(location.hash.split('?')[1]).get('q'),'https://ce-net.com/print/');
+ assert.equal(results.length,1);
+ await results[0].onclick();
+ assert.equal(ctx.opened[0],'sprint');
+ await search('Services','printing');
+ assert.equal(scheduled.length,1)
+});
 for(const tab of ['Hardware','Apps','Services','Goods','Manufacturers','SaaS','Capabilities']){
  test(tab+' opens its first catalog item by ID',async()=>{
   const {ctx,search}=browser();
@@ -76,3 +88,30 @@ test('unrelated firm profile is excluded from Google details and search',async()
  assert.doesNotMatch(row.join(' '),/Zukerberg|law firm|retirement/);
  assert.equal((await search('SaaS','Zukerberg')).length,0)
 });
+for(const tab of ['Services','Manufacturers']){
+ test(tab+' opens every listing by ID and keeps all shared source matches',async()=>{
+  const {ctx,search}=browser();
+  const {records}=await ctx.catalog(tab);
+  const links=new Map();
+  for(const row of records){
+   const url=ctx.source(row);
+   assert.ok(url,row[0]);
+   if(!links.has(url))links.set(url,[]);
+   links.get(url).push(row[0]);
+   const [tile]=await search(tab,row[0]);
+   assert.ok(tile,row[0]);
+   ctx.opened=null;
+   await tile.onclick();
+   assert.equal(ctx.opened?.[0],row[0])
+  }
+  for(const [url,ids] of links){
+   const actual=[];
+   for(const tile of await search(tab,url)){
+    ctx.opened=null;
+    await tile.onclick();
+    actual.push(ctx.opened?.[0])
+   }
+   assert.deepEqual(actual.sort(),ids.sort(),url)
+  }
+ })
+}
