@@ -15,7 +15,7 @@ run: index
 .PHONY: web test-web
 test-web:
 	node --check exchange/market.js
-	node --test tests/registry.mjs
+	node --test tests/registry.mjs tests/foreman.mjs
 web: test-web
 	mkdir -p target/web
 	cp exchange/*.bin exchange/*.txt exchange/index.html exchange/market.css exchange/*.js exchange/registry.json target/web/

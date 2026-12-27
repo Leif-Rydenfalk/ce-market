@@ -36,3 +36,15 @@ dialog textarea{display:block;width:100%;margin:12px 0}
 .quoteBar p{flex:1;margin:0}.quoteRow{padding:18px 0;border-top:1px solid #e0e6e2;margin-top:16px;overflow-wrap:anywhere}
 .quoteRow p{margin:10px 0;color:#283b31;white-space:pre-wrap}.quoteRow button{display:block;font-size:13px;padding:7px 10px;margin-top:12px}
 .quoteStatus{color:#21533b;font-size:14px}.quoteAnswer{background:#edf6f1;border-radius:10px;padding:14px}.quoteRow details{margin:14px 0}
+.privateThread{display:grid;gap:12px;min-width:0}
+.privateThread .threadStatus{color:#246249;font-weight:600;margin:0}
+.threadHistory{display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:min(38vh,360px);padding-right:4px}
+.threadHistory article{max-width:89%;padding:10px 14px;border-radius:16px;background:#f2f3f0;align-self:start;overflow-wrap:anywhere}
+.threadHistory .outgoing{align-self:end;background:#e3f1e9}
+.threadHistory p{margin:4px 0 0;white-space:pre-wrap}
+.privateThread small{color:#506158}
+.privateThread textarea{margin:0;resize:vertical}
+.threadControls,.threadTopic{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.threadTopic:empty,.threadControls [hidden]{display:none}
+.threadTopic span{flex:1;min-width:110px;overflow-wrap:anywhere}
+.privateThread button:disabled{opacity:.55;cursor:default}

@@ -387,27 +387,130 @@ function foremanButton(parent,tab,r){
   }
   popup('Foreman');
   if(location.origin!=='https://ce-net.com'){el(panel,'p','A signed ce-net session is required to send a private message.');return}
-  const history=el(panel,'section');
-  async function sync(){
-   const res=await fetch('/foreman/api/messages');
-   if(!res.ok)throw Error();
-   const data=await res.json();history.replaceChildren();
-   for(const entry of (data.messages||[]).slice(0,8).reverse()){
-    el(history,'p',entry.body||entry.text);el(history,'strong',entry.answer||entry.state)
-   }
-  }
-  try{await sync()}catch{el(history,'p','Sign in to your Foreman account to connect.');return}
-  if(!history.isConnected)return;
-  const note=el(panel,'textarea');note.rows=4;note.maxLength=4000;note.value=r?'About '+r[2]+' — ':'';
-  const send=button(panel,'Send privately',async()=>{
-   if(!note.value.trim())return;
-   send.disabled=true;
-   try{
-    const res=await fetch('/foreman/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:note.value})});
-    if(!res.ok||!(await res.json()).id)throw Error();
-    note.value='';await sync();send.disabled=false
-   }catch{el(history,'p','Delivery unconfirmed. Check your inbox before sending again.')}
-  },'primary');
-  button(panel,'Refresh',()=>sync().catch(()=>el(history,'p','Inbox unavailable')))
+  await privateThread(r?.[2])
  },'foreman')
+}
+
+// Page memory only. Never put private notes or replies in the shared catalog cache.
+const foremanDrafts=new Map();
+async function inboxRequest(path,options={}){
+ const res=await fetch('/foreman/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),...options});
+ if(!res.ok)throw Error('Inbox unavailable');
+ const data=await res.json();
+ if(data?.ok!==true)throw Error('Invalid response');
+ return data
+}
+async function account(){
+ const {id}=await inboxRequest('me');
+ if(typeof id!=='string'||!id)throw Error('No account');
+ return id
+}
+async function privateThread(title){
+ const thread=el(panel,'section','','privateThread');
+ const live=()=>modal.open&&thread.isConnected;
+ const status=el(thread,'p','Connecting to your private inbox…','threadStatus');
+ status.setAttribute('role','status');
+ let owner;
+ try{owner=await account()}catch{
+  if(live()){
+   status.textContent='Connect your Foreman account to use private messages.';
+   link(thread,'Open Foreman sign-in','https://ce-net.com/foreman/')
+  }
+  return
+ }
+ if(!live())return;
+ const state=foremanDrafts.get(owner)||{text:'',sending:false,uncertain:false,receipt:''};
+ foremanDrafts.set(owner,state);
+ const history=el(thread,'section','','threadHistory');
+ history.setAttribute('aria-label','Conversation with Foreman');
+ const label=Array.from(String(title||'').replace(/[\x00-\x1f\x7f]/g,'')).slice(0,160).join('').trim();
+ const prompt=label?'About '+label+' — ':'';
+ if(!state.text&&!state.sending&&!state.uncertain)state.text=prompt;
+ const topic=el(thread,'div','','threadTopic');
+ const note=el(thread,'textarea');note.rows=3;note.maxLength=4000;note.value=state.text;
+ note.placeholder='Message Foreman…';note.setAttribute('aria-label','Private message to Foreman');
+ const controls=el(thread,'div','','threadControls');
+ const send=button(controls,'Send privately',submit,'primary');
+ const refresh=button(controls,'Refresh',sync);
+ const retry=button(controls,'I checked my inbox · allow retry',()=>{
+  state.uncertain=false;state.receipt='';render()
+ });
+ const hint=el(thread,'small','Drafts stay in this tab until you reload or close the page.');
+ let checked=false,reading=false;
+ function render(){
+  if(!live())return;
+  status.textContent=state.sending?'Sending privately…':state.uncertain?'Delivery unconfirmed. Check the inbox before retrying.':state.receipt?'Queued privately · '+state.receipt:'Private inbox';
+  send.disabled=reading||state.sending||state.uncertain||!note.value.trim()||note.value.length>4000;
+  refresh.disabled=reading||state.sending;
+  retry.hidden=!state.uncertain||!checked;
+  topic.replaceChildren();
+  if(prompt&&note.value&&!note.value.includes(prompt)){
+   el(topic,'span',label);
+   const add=button(topic,'Add to draft',()=>{
+    const next=note.value+' · '+prompt;
+    if(next.length<=4000){note.value=next;note.oninput()}
+   });
+   add.disabled=note.value.length+3+prompt.length>4000
+  }
+ }
+ note.oninput=()=>{state.text=note.value;render()};
+ function disconnect(){
+  if(live()){
+   thread.replaceChildren();
+   el(thread,'p','Account changed. Reopen Foreman to connect.')
+  }
+ }
+ async function sync(){
+  if(!live()||reading||state.sending)return;
+  reading=true;render();
+  try{
+   const data=await inboxRequest('messages');
+   if(!Array.isArray(data.messages))throw Error();
+   if(owner!==await account()){disconnect();return}
+   if(!live())return;
+   history.replaceChildren();
+   const entries=data.messages.flatMap(m=>[
+    {who:'You',text:m.body,at:m.created},
+    {who:'Foreman',text:m.answer,at:m.answered}
+   ]).filter(m=>typeof m.text==='string'&&m.text&&Number.isFinite(m.at)).sort((a,b)=>a.at-b.at);
+   for(const entry of entries){
+    const row=el(history,'article','',entry.who==='You'?'outgoing':'incoming');
+    el(row,'small',entry.who+' · '+new Date(entry.at).toLocaleString());
+    el(row,'p',entry.text)
+   }
+   if(!entries.length)el(history,'p','Ask about a listing, compare options or request a quote.');
+   history.scrollTop=history.scrollHeight;
+   checked=true;hint.textContent='Drafts stay in this tab until you reload or close the page.'
+  }catch{
+   checked=false;hint.textContent='Inbox refresh failed. Refresh to check for replies.'
+  }finally{reading=false;render()}
+ }
+ async function submit(){
+  if(!live()||send.disabled||state.sending||state.uncertain)return;
+  const draft=note.value;
+  state.sending=true;state.receipt='';checked=false;render();
+  let posted=false;
+  try{
+   if(owner!==await account()){disconnect();return}
+   if(!live())return;
+   posted=true;
+   const data=await inboxRequest('messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:draft})});
+   if(typeof data.id!=='string'||!/^[a-f0-9]{16}$/i.test(data.id))throw Error();
+   state.receipt=data.id;
+   if(state.text===draft)state.text=''
+  }catch{
+   state.uncertain=posted;
+   if(!posted)hint.textContent='Could not verify the account. Nothing sent.'
+  }finally{
+   state.sending=false;
+   await state.update?.(posted)
+  }
+
+ }
+ state.update=async posted=>{
+  if(!live()||!note.isConnected)return;
+  note.value=state.text;render();
+  if(posted)await sync()
+ };
+ render();await sync()
 }
