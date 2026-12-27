@@ -28,7 +28,14 @@ function catalog(tab){
  const r=await fetch(key+'.bin');if(!r.ok)throw Error('Catalog unavailable');
  const text=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text();
  const records=text.replace(/\n+$/,"").split('\n').map(s=>s.split('\t'));
- return {records,index:new Map(records.map((r,i)=>[r[0],i]))}
+ const index=new Map(records.map((r,i)=>[r[0],i]));
+ // This directory snapshot attached another business's profile to google.com.
+ // Quarantine only that profile, leaving future corrected imports intact.
+ const mismatch=records[index.get('vgoogle.com')];
+ if(mismatch?.[5]?.startsWith('Zukerberg & Halperin is a law firm')){
+  mismatch.splice(4,4,'','Visit the provider for current information.','','')
+ }
+ return {records,index}
  })().catch(e=>{cache.delete(key);throw e}));
  return cache.get(key)
 }
@@ -246,6 +253,29 @@ function detail(r,tab,records){
  const candidates=records.filter(x=>(tab!=='Hardware'||x[1]===r[1])&&r[0]!==x[0]).map(x=>[x,(x[2]+' '+x[6]).toLowerCase().split(/[^a-z0-9]+/).reduce((n,w)=>n+Number(keywords.has(w)),x[1]===r[1]?2:0)]).sort((a,b)=>b[1]-a[1]).slice(0,6);
  if(candidates.length){el(view,'h2','More like this');const grid=el(view,'div','','tiles');for(const [x] of candidates)tile(grid,x,tab)}
 }
+function searchRows(records,group,term,tab){
+ const words=term.split(/\s+/);
+ const url=/^https?:\/\//.test(term)?term.replace(/^http:/,'https:').replace(/\/+$/,''):'';
+ const large=tab==="Hardware"||tab==="Apps";
+ const exact=[],titles=[],prefix=[],rest=[];
+ for(const r of records){
+  if(group!=='All'&&r[1]!==group&&r[6]!==group)continue;
+  if(!term){rest.push(r);continue}
+  if(url){
+   if(source(r)?.toLowerCase().replace(/\/+$/,'')===url)exact.push(r);
+   continue
+  }
+  const id=r[0].toLowerCase(),name=r[2].toLowerCase();
+  if(id===term||id.slice(1)===term){exact.push(r);continue}
+  if(large&&name===term){titles.push(r);continue}
+  if(large&&name.startsWith(term)){prefix.push(r);continue}
+  const fields=r.slice(0,8).join(' ').toLowerCase();
+  if(words.every(w=>fields.includes(w)))rest.push(r)
+ }
+ // Keep large project directories linear and avoid per-project storage reads.
+ const other=large?rest:rankMatches(rest,term);
+ return exact.concat(titles,prefix,other)
+}
 async function draw(){
  const mark=++epoch;
  const [path,params]=location.hash.slice(1).split('?'),[raw,key]=path.split('/'),tab=tabs.includes(raw)?raw:'Hardware';
@@ -257,7 +287,8 @@ async function draw(){
  document.body.dataset.tab=tab;
  if(key){
   button(view,'‹ Back to '+tab,()=>history.state?.from?history.back():location.hash=tab);
-  const id=decodeURIComponent(key);
+  let id;
+  try{id=decodeURIComponent(key)}catch{return el(view,'p','Invalid listing link. Choose a listing from the directory.')}
   const data=local?await catalog(tab):null;if(mark!==epoch)return;
   const records=data.records;
   const r=remote.get(tab+'/'+id)||records[data.index.get(id)];
@@ -267,11 +298,11 @@ async function draw(){
  const top=el(view,'div','','top'),heading=el(top,'div');el(heading,'h1',tab);
  const stats=el(heading,'p',local?'Reading the catalog…':'Browse the ce-net directory');
  const q=el(top,'input');q.type='search';q.placeholder='Search '+tab.toLowerCase();q.value=search.get('q')||'';
- let group=search.get('category')||'All';
+ let group=search.get('category')||'All',data;
  if(tab==='Hardware'){
   const rail=el(view,'section','','rail');
   for(const [title,asset,groupName] of [['PCBs','solutions/head-v2-cm3-carrier','PCBs'],['Machines','work/real-vs-twin-pick','Machines'],['3D printing','work/print-frame','Parts']]){
-   const b=button(rail,title,()=>{group=groupName;paint()});
+   const b=button(rail,title,()=>{group=groupName;if(data)paint()});
    const source='https://ce-net.com/assets/'+asset+'.jpg',local=bundledPhoto(source);
    const paintRail=url=>{b.style.backgroundImage='linear-gradient(75deg,#061910c9,transparent),url('+url+')'};
    paintRail(local||source);
@@ -282,17 +313,15 @@ async function draw(){
  if(tab==='Manufacturers')link(heading,'Explore the manufacturing map','https://ce-net.com/factories/');
  if(tab==='Goods')link(heading,'Apple US · check live stock','https://www.apple.com/shop/refurbished/mac');
  const filters=el(view,'div','','row'),content=el(view,'section');
- const data=local?await catalog(tab):null;if(mark!==epoch)return;
- const categories=tab==='Hardware'?['All','PCBs','Machines','Circuits','Tools','Electronics','Parts']:tab==='Apps'?['All',...new Set(data.records.map(x=>x[6]).filter(Boolean))].slice(0,14):['Services','Manufacturers'].includes(tab)?['All',...new Set(data.records.map(x=>x[1]))]:[];
+ data=await catalog(tab);if(mark!==epoch)return;
+ const categories=tab==='Hardware'?['All','PCBs','Machines','Circuits','Tools','Electronics','Parts']:tab==='Apps'?['All',...new Set(data.records.map(x=>x[6]).filter(Boolean))]:['Services','Manufacturers'].includes(tab)?['All',...new Set(data.records.map(x=>x[1]))]:[];
  function paint(){
-  const term=q.value.trim().toLowerCase(),words=term.split(/\s+/);
+  const term=q.value.trim().toLowerCase();
   history.replaceState(null,'','#'+tab+'?'+new URLSearchParams({q:q.value,category:group}));
   filters.replaceChildren();content.replaceChildren();
   for(const name of categories)button(filters,name,()=>{group=name;paint()},name===group?'selected':'');
-  const list=data.records;
-  let matches=list.filter(r=>(group==='All'||r[1]===group||r[6]===group)&&(!term||words.every(w=>r.slice(1,8).join(' ').toLowerCase().includes(w))));
-  if(!['Hardware','Apps'].includes(tab))matches=rankMatches(matches,term);
-  if(tab==='Goods'||tab==='Manufacturers'){
+  const matches=searchRows(data.records,group,term,tab);
+  if(!term&&(tab==='Goods'||tab==='Manufacturers')){
    const counts=new Map(),rounds=new Map();
    for(const row of matches){
     const family=tab==='Goods'?row[2].split(' Apple')[0]:row[1];
