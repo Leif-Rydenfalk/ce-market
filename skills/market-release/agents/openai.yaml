@@ -1,0 +1,4 @@
+interface:
+  display_name: "ce-net Market release"
+  short_description: "Verify and publish the Market web directory"
+  default_prompt: "Use $market-release to verify the Market website and its rollback target."
