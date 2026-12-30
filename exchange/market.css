@@ -110,4 +110,5 @@ dialog textarea{display:block;width:100%;margin:12px 0}
 .cart-summary{margin:14px 0;padding:12px 14px;background:#f4f7f5;border:1px solid #dde6e0;border-radius:12px;display:grid;gap:4px;font-size:13px}
 .cart-summary strong{margin-top:4px;font-size:15px;color:#174a35}
 .git-preview{margin:12px 0;padding:12px;background:#f4f7f5;border:1px solid #dde6e0;border-radius:12px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:720px){.pipeline-track{grid-template-columns:repeat(2,minmax(0,1fr))}.eco-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.header-tools{justify-content:flex-start}.tool-pill{font-size:12px;padding:6px 9px}}
