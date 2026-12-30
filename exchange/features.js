@@ -247,7 +247,424 @@
   {id:'post-3',kind:'Vouch',listingId:'cmp-wasm-sandbox',tab:'Compute & AI',authorId:'acct:ceo-bot',authorName:'ceo-bot',verifiedBuyer:true,title:'Ed25519 Peer Attestation · CE-Net Mesh Compute',body:'Verified 1,200 isolated WASM jobs with 0 OOM leaks and deterministic BLAKE3 receipts.',upvotes:19,created:'8h ago',replies:[]}
  ];
 
- // Persistent live state loaders
+ // Persistent live state loaders + Pure Blood API sync (relative paths; zero loopback URLs)
+ const LIVE_API_PATHS={
+  threads:'api/threads',
+  vouches:'api/trust/vouches',
+  rfqs:'api/rfqs',
+  rfqAward:'api/rfqs/award',
+  accounts:'api/accounts'
+ };
+ let liveApiState={checked:false,available:false,syncedAt:null};
+ let liveSyncPromise=null;
+
+ function normalizeGithubDisplay(raw){
+  const s=String(raw||'').trim();
+  if(!s)return '';
+  if(/^https:\/\/github\.com\//i.test(s))return s;
+  if(/^github\.com\//i.test(s))return 'https://'+s;
+  return s;
+ }
+
+ async function apiJson(path,opts={}){
+  if(typeof fetch!=='function')return {transportOk:false,status:0,data:null};
+  try{
+   const headers=Object.assign({Accept:'application/json'},opts.body?{'Content-Type':'application/json'}:{},opts.headers||{});
+   const res=await fetch(path,{method:opts.method||'GET',headers,body:opts.body,cache:'no-store'});
+   const ct=String(res.headers?.get?.('content-type')||'');
+   const text=await res.text();
+   let data=null;
+   try{data=JSON.parse(text)}catch{data=null}
+   if(!data||(typeof data!=='object')){
+    if(res.status===404||res.status===405||!ct.includes('json'))return {transportOk:false,status:res.status,data:null};
+    return {transportOk:false,status:res.status,data:null};
+   }
+   return {transportOk:true,status:res.status,ok:res.ok,data};
+  }catch{
+   return {transportOk:false,status:0,data:null};
+  }
+ }
+
+ function mapServerAccount(a){
+  const handle=String(a.handle||String(a.id||'').replace(/^acct:/,'')).trim();
+  const id=String(a.id||('acct:'+handle.toLowerCase()));
+  return {
+   id,
+   handle:handle||id.replace(/^acct:/,''),
+   name:String(a.name||handle||id),
+   role:String(a.role||'Human'),
+   ed25519:String(a.ed25519||('ed25519:'+fnvHex(id).slice(0,16))),
+   github:normalizeGithubDisplay(a.github),
+   ceGit:String(a.ce_git||a.ceGit||('ce://git/'+handle.toLowerCase())),
+   trust:Number.isFinite(Number(a.trust))?Number(a.trust):900,
+   sla:String(a.sla||'99.5%'),
+   followers:Number.isFinite(Number(a.followers))?Number(a.followers):1,
+   bio:String(a.bio||'Verified CE-Net Market account.'),
+   listings:Array.isArray(a.listings)?a.listings:[]
+  };
+ }
+
+ function mergeAccounts(serverList){
+  if(!Array.isArray(serverList)||!serverList.length)return getAccounts();
+  const byId=new Map();
+  for(const a of getAccounts())byId.set(a.id.toLowerCase(),a);
+  for(const raw of serverList){
+   const mapped=mapServerAccount(raw);
+   const prev=byId.get(mapped.id.toLowerCase());
+   byId.set(mapped.id.toLowerCase(),prev?{...prev,...mapped,followers:prev.followers||mapped.followers,listings:prev.listings?.length?prev.listings:mapped.listings}:mapped);
+  }
+  const merged=[...byId.values()];
+  saveAccounts(merged);
+  return merged;
+ }
+
+ function mapServerVouch(v){
+  return {
+   id:String(v.id||('vch-'+fnvHex(String(v.attester_id)+':'+String(v.target_id)))),
+   voucherAccountId:String(v.attester_id||v.voucherAccountId||'').trim().toLowerCase(),
+   voucherName:String(v.attester_name||v.voucherName||v.attester_id||'Peer'),
+   targetOwnerId:String(v.target_owner_id||v.targetOwnerId||v.target_id||'').trim().toLowerCase(),
+   targetId:String(v.target_id||v.targetId||''),
+   note:String(v.note||'Independent peer attestation'),
+   digest:String(v.digest||''),
+   sig:String(v.sig||('ed25519:'+fnvHex(String(v.attester_id)+'|'+String(v.target_id)))),
+   at:String(v.created_at||v.at||new Date().toISOString())
+  };
+ }
+
+ function mergeVouches(serverList){
+  if(!Array.isArray(serverList)||!serverList.length)return getVouches();
+  const merged=getVouches().slice();
+  const seenIds=new Set(merged.map(x=>x.id));
+  const seenPairs=new Set(merged.map(x=>x.voucherAccountId+'|'+x.targetId));
+  for(const raw of serverList){
+   const v=mapServerVouch(raw);
+   const pair=v.voucherAccountId+'|'+v.targetId;
+   if(seenIds.has(v.id)||seenPairs.has(pair))continue;
+   seenIds.add(v.id);seenPairs.add(pair);
+   merged.unshift(v);
+  }
+  saveVouches(merged);
+  return merged;
+ }
+
+ function mapServerThread(t){
+  return {
+   id:String(t.id||('thr-'+Date.now())),
+   kind:String(t.kind||'Thread'),
+   listingId:String(t.listing_id||t.listingId||'community'),
+   tab:String(t.tab||'Community'),
+   authorId:String(t.author_id||t.authorId||'acct:anonymous'),
+   authorName:String(t.author_name||t.authorName||t.author_id||'Peer'),
+   verifiedBuyer:Boolean(t.verified_buyer??t.verifiedBuyer??false),
+   title:String(t.title||t.listing_id||'Thread'),
+   body:String(t.body||''),
+   parentId:String(t.parent_id||t.parentId||''),
+   upvotes:Number.isFinite(Number(t.upvotes))?Number(t.upvotes):1,
+   created:String(t.created_at||t.created||'just now'),
+   replies:Array.isArray(t.replies)?t.replies:[]
+  };
+ }
+
+ function mergeFeed(serverList){
+  if(!Array.isArray(serverList)||!serverList.length)return getFeed();
+  const feed=getFeed().map(p=>({...p,replies:Array.isArray(p.replies)?p.replies.slice():[]}));
+  const byId=new Map(feed.map(p=>[p.id,p]));
+  const replies=[];
+  for(const raw of serverList){
+   const item=mapServerThread(raw);
+   if(item.parentId){replies.push(item);continue}
+   const existing=byId.get(item.id);
+   if(existing){
+    Object.assign(existing,{...item,replies:existing.replies});
+   }else{
+    feed.unshift(item);
+    byId.set(item.id,item);
+   }
+  }
+  for(const rep of replies){
+   const parent=byId.get(rep.parentId);
+   if(parent){
+    if(!parent.replies.some(r=>r.id===rep.id)){
+     parent.replies.push({id:rep.id,authorName:rep.authorName,verifiedBuyer:rep.verifiedBuyer,body:rep.body,created:rep.created});
+    }
+   }else if(!byId.has(rep.id)){
+    feed.unshift(rep);
+    byId.set(rep.id,rep);
+   }
+  }
+  const trimmed=feed.slice(0,200);
+  saveFeed(trimmed);
+  return trimmed;
+ }
+
+ function mapServerRfq(r){
+  return {
+   id:String(r.id||('rfq-'+Date.now())),
+   vertical:String(r.vertical||'Factory'),
+   title:String(r.title||'Open RFQ'),
+   buyerId:String(r.buyer_id||r.buyerId||'acct:leif'),
+   budgetUsdCents:Math.max(0,Math.trunc(Number(r.budget_usd_cents??r.budgetUsdCents)||0)),
+   deadline:String(r.deadline||'14 days'),
+   specs:String(r.specs||''),
+   status:String(r.status||'Open for Bids'),
+   bids:Array.isArray(r.bids)?r.bids.map(b=>({
+    id:String(b.id||('bid-'+Date.now())),
+    supplierId:String(b.supplier_id||b.supplierId||'acct:supplier'),
+    supplierName:String(b.supplier_name||b.supplierName||b.supplier_id||'Supplier'),
+    trust:Number.isFinite(Number(b.trust))?Number(b.trust):900,
+    priceUsdCents:Math.max(0,Math.trunc(Number(b.price_usd_cents??b.priceUsdCents)||0)),
+    leadDays:Math.max(1,Math.trunc(Number(b.lead_days??b.leadDays)||7)),
+    note:String(b.note||'')
+   })):[]
+  };
+ }
+
+ function mergeRfqs(serverList){
+  if(!Array.isArray(serverList)||!serverList.length)return getRfqs();
+  const rfqs=getRfqs().slice();
+  const idxMap=new Map(rfqs.map((x,i)=>[x.id,i]));
+  for(const raw of serverList){
+   const mapped=mapServerRfq(raw);
+   if(idxMap.has(mapped.id)){
+    rfqs[idxMap.get(mapped.id)]=mapped;
+   }else{
+    rfqs.unshift(mapped);
+    idxMap.set(mapped.id,0);
+   }
+  }
+  saveRfqs(rfqs);
+  return rfqs;
+ }
+
+ function syncLiveApi(force=false){
+  if(liveSyncPromise&&!force)return liveSyncPromise;
+  liveSyncPromise=(async()=>{
+   const [thr,vch,rfq,acc]=await Promise.all([
+    apiJson(LIVE_API_PATHS.threads),
+    apiJson(LIVE_API_PATHS.vouches),
+    apiJson(LIVE_API_PATHS.rfqs),
+    apiJson(LIVE_API_PATHS.accounts)
+   ]);
+   const anyLive=[thr,vch,rfq,acc].some(r=>r.transportOk&&r.ok&&r.data?.ok===true);
+   liveApiState={checked:true,available:anyLive,syncedAt:anyLive?new Date().toISOString():null};
+   if(acc.transportOk&&acc.ok&&Array.isArray(acc.data?.accounts))mergeAccounts(acc.data.accounts);
+   if(vch.transportOk&&vch.ok&&Array.isArray(vch.data?.vouches))mergeVouches(vch.data.vouches);
+   if(thr.transportOk&&thr.ok&&Array.isArray(thr.data?.threads))mergeFeed(thr.data.threads);
+   if(rfq.transportOk&&rfq.ok&&Array.isArray(rfq.data?.rfqs))mergeRfqs(rfq.data.rfqs);
+   updateHeaderBadges();
+   return liveApiState;
+  })();
+  return liveSyncPromise;
+ }
+
+ async function vouchLive(voucherAccountId,targetOwnerId,targetId,note='Independent peer attestation'){
+  const accounts=getAccounts();
+  const vNorm=String(voucherAccountId||'').trim().toLowerCase();
+  const vAcct=accounts.find(a=>a.id.toLowerCase()===vNorm||a.handle.toLowerCase()===vNorm);
+  const res=await apiJson(LIVE_API_PATHS.vouches,{
+   method:'POST',
+   body:JSON.stringify({
+    attester_id:String(voucherAccountId||''),
+    attester_name:vAcct?vAcct.name:String(voucherAccountId||''),
+    target_id:String(targetId||''),
+    target_owner_id:String(targetOwnerId||''),
+    note:String(note||'Independent peer attestation').slice(0,240)
+   })
+  });
+  if(res.transportOk){
+   liveApiState.checked=true;liveApiState.available=true;
+   if(!res.ok||res.data?.ok===false){
+    return {
+     ok:false,
+     live:true,
+     status:res.status,
+     error:String(res.data?.error||'VouchRejected'),
+     message:String(res.data?.message||res.data?.detail||res.data?.error||('Request failed ('+res.status+')'))
+    };
+   }
+   const mapped=mapServerVouch(res.data.vouch||{});
+   mergeVouches([res.data.vouch||{}]);
+   if(!res.data.duplicate){
+    const feed=getFeed();
+    feed.unshift({
+     id:'post-'+mapped.id,kind:'Vouch',listingId:mapped.targetId,tab:'Community',
+     authorId:mapped.voucherAccountId,authorName:mapped.voucherName,verifiedBuyer:true,
+     title:'Ed25519 Vouch · '+mapped.targetId,
+     body:mapped.note+' ('+mapped.sig+')',
+     upvotes:1,created:'just now',replies:[]
+    });
+    saveFeed(feed.slice(0,200));
+   }
+   return {ok:true,live:true,duplicate:Boolean(res.data.duplicate),vouch:mapped,trust:getTrust(mapped.targetId,mapped.targetOwnerId)};
+  }
+  return {...vouch(voucherAccountId,targetOwnerId,targetId,note),live:false};
+ }
+
+ async function postThreadLive(payload){
+  const cur=getCurrentAccount();
+  const bodyObj={
+   listing_id:String(payload.listingId||payload.listing_id||'community'),
+   kind:String(payload.kind||'Thread'),
+   tab:String(payload.tab||'Community'),
+   author_id:String(payload.authorId||payload.author_id||cur.id),
+   author_name:String(payload.authorName||payload.author_name||cur.name),
+   verified_buyer:Boolean(payload.verifiedBuyer??payload.verified_buyer??true),
+   title:String(payload.title||payload.listingId||'Community Post'),
+   body:String(payload.body||'').trim(),
+   parent_id:String(payload.parentId||payload.parent_id||'')
+  };
+  const res=await apiJson(LIVE_API_PATHS.threads,{method:'POST',body:JSON.stringify(bodyObj)});
+  if(res.transportOk){
+   liveApiState.checked=true;liveApiState.available=true;
+   if(!res.ok||res.data?.ok===false){
+    return {
+     ok:false,
+     live:true,
+     status:res.status,
+     error:String(res.data?.error||'ThreadRejected'),
+     message:String(res.data?.detail||res.data?.message||res.data?.error||('Request failed ('+res.status+')'))
+    };
+   }
+   const created=res.data.thread||bodyObj;
+   mergeFeed([created]);
+   return {ok:true,live:true,thread:mapServerThread(created)};
+  }
+  const localItem={
+   id:(bodyObj.parent_id?'rep-':'post-')+Date.now(),
+   kind:bodyObj.kind,listingId:bodyObj.listing_id,tab:bodyObj.tab,
+   authorId:bodyObj.author_id,authorName:bodyObj.author_name,verifiedBuyer:bodyObj.verified_buyer,
+   title:bodyObj.title,body:bodyObj.body,parentId:bodyObj.parent_id,
+   upvotes:1,created:'just now',replies:[]
+  };
+  mergeFeed([localItem]);
+  return {ok:true,live:false,thread:localItem};
+ }
+
+ async function postRfqLive(payload){
+  const cur=getCurrentAccount();
+  const bodyObj={
+   vertical:String(payload.vertical||'Factory'),
+   title:String(payload.title||'').trim(),
+   buyer_id:String(payload.buyerId||payload.buyer_id||cur.id),
+   budget_usd_cents:Math.max(100,Math.trunc(Number(payload.budgetUsdCents??payload.budget_usd_cents)||100)),
+   deadline:String(payload.deadline||'14 days').trim()||'14 days',
+   specs:String(payload.specs||'Verified delivery with SHA-256 milestone receipt.').trim()
+  };
+  const res=await apiJson(LIVE_API_PATHS.rfqs,{method:'POST',body:JSON.stringify(bodyObj)});
+  if(res.transportOk){
+   liveApiState.checked=true;liveApiState.available=true;
+   if(!res.ok||res.data?.ok===false){
+    return {
+     ok:false,live:true,status:res.status,
+     error:String(res.data?.error||'RfqRejected'),
+     message:String(res.data?.detail||res.data?.message||res.data?.error||('Request failed ('+res.status+')'))
+    };
+   }
+   const rfq=mapServerRfq(res.data.rfq||bodyObj);
+   mergeRfqs([res.data.rfq||bodyObj]);
+   return {ok:true,live:true,rfq};
+  }
+  const id='rfq-'+fnvHex(bodyObj.title+Date.now()).slice(0,8);
+  const localRfq={id,vertical:bodyObj.vertical,title:bodyObj.title,buyerId:bodyObj.buyer_id,budgetUsdCents:bodyObj.budget_usd_cents,deadline:bodyObj.deadline,specs:bodyObj.specs,status:'Open for Bids',bids:[]};
+  const rfqs=getRfqs();rfqs.unshift(localRfq);saveRfqs(rfqs);
+  return {ok:true,live:false,rfq:localRfq};
+ }
+
+ async function postRfqBidLive(rfqId,payload){
+  const cur=getCurrentAccount();
+  const bodyObj={
+   rfq_id:String(rfqId),
+   supplier_id:String(payload.supplierId||payload.supplier_id||cur.id),
+   supplier_name:String(payload.supplierName||payload.supplier_name||cur.name),
+   trust:Number.isFinite(Number(payload.trust))?Number(payload.trust):cur.trust,
+   price_usd_cents:Math.max(100,Math.trunc(Number(payload.priceUsdCents??payload.price_usd_cents)||100)),
+   lead_days:Math.max(1,Math.trunc(Number(payload.leadDays??payload.lead_days)||7)),
+   note:String(payload.note||'Verified capability bid').trim()
+  };
+  const res=await apiJson(LIVE_API_PATHS.rfqs,{method:'POST',body:JSON.stringify(bodyObj)});
+  if(res.transportOk){
+   liveApiState.checked=true;liveApiState.available=true;
+   if(!res.ok||res.data?.ok===false){
+    return {
+     ok:false,live:true,status:res.status,
+     error:String(res.data?.error||'BidRejected'),
+     message:String(res.data?.detail||res.data?.message||res.data?.error||('Request failed ('+res.status+')'))
+    };
+   }
+   const rfq=mapServerRfq(res.data.rfq||{id:rfqId});
+   mergeRfqs([res.data.rfq]);
+   return {ok:true,live:true,rfq};
+  }
+  const all=getRfqs(),t=all.find(x=>x.id===rfqId);
+  if(t){
+   t.bids.push({id:'bid-'+Date.now(),supplierId:bodyObj.supplier_id,supplierName:bodyObj.supplier_name,trust:bodyObj.trust,priceUsdCents:bodyObj.price_usd_cents,leadDays:bodyObj.lead_days,note:bodyObj.note});
+   saveRfqs(all);
+  }
+  return {ok:true,live:false,rfq:t||null};
+ }
+
+ async function awardRfqLive(rfqId,bidId,supplierName,amountUsdCents){
+  const res=await apiJson(LIVE_API_PATHS.rfqAward,{
+   method:'POST',
+   body:JSON.stringify({rfq_id:String(rfqId),bid_id:String(bidId),amount_usd_cents:Math.max(0,Math.trunc(Number(amountUsdCents)||0))})
+  });
+  if(res.transportOk){
+   liveApiState.checked=true;liveApiState.available=true;
+   return {
+    ok:Boolean(res.ok&&res.data?.ok),
+    live:true,
+    status:res.status,
+    error:String(res.data?.error||'PasskeyRequired'),
+    lock:String(res.data?.lock||'Pay'),
+    approve_uri:String(res.data?.approve_uri||APPROVE_URI),
+    message:String(res.data?.message||('PasskeyRequired: Approve Pay + SignLegal lock at '+APPROVE_URI))
+   };
+  }
+  return {
+   ok:false,
+   live:false,
+   status:403,
+   error:'PasskeyRequired',
+   lock:'Pay',
+   approve_uri:APPROVE_URI,
+   message:'PasskeyRequired: Awarding paid escrow for '+supplierName+' requires Pay + SignLegal hardware passkey approval at '+APPROVE_URI+'.'
+  };
+ }
+
+ async function saveAccountLive(payload){
+  const handle=String(payload.handle||'').trim().toLowerCase();
+  const bodyObj={
+   id:String(payload.id||('acct:'+handle)),
+   handle,
+   name:String(payload.name||'').trim(),
+   role:String(payload.role||'Human'),
+   github:String(payload.github||'').trim(),
+   ce_git:String(payload.ce_git||payload.ceGit||'').trim(),
+   bio:String(payload.bio||'').trim()
+  };
+  const res=await apiJson(LIVE_API_PATHS.accounts,{method:'POST',body:JSON.stringify(bodyObj)});
+  if(res.transportOk){
+   liveApiState.checked=true;liveApiState.available=true;
+   if(!res.ok||res.data?.ok===false){
+    return {
+     ok:false,live:true,status:res.status,
+     error:String(res.data?.error||'AccountRejected'),
+     message:String(res.data?.detail||res.data?.message||res.data?.error||('Request failed ('+res.status+')'))
+    };
+   }
+   const mapped=mapServerAccount(res.data.account||bodyObj);
+   mergeAccounts([res.data.account||bodyObj]);
+   return {ok:true,live:true,account:mapped};
+  }
+  if(!/^[a-z0-9_-]{2,48}$/.test(handle)||!bodyObj.name){
+   return {ok:false,live:false,status:400,error:'InvalidHandle',message:'Enter a valid handle ([a-z0-9_-], 2-48 chars) and display name.'};
+  }
+  const mapped=mapServerAccount(bodyObj);
+  mergeAccounts([bodyObj]);
+  return {ok:true,live:false,account:mapped};
+ }
+
  function getAccounts(){return storeGet('accounts',DEFAULT_ACCOUNTS)}
  function saveAccounts(list){storeSet('accounts',list)}
  function getCurrentAccountId(){return storeGet('currentAccount','acct:leif')}
@@ -577,21 +994,29 @@
   const deadline=input(panel,'Target lead time','10 days');deadline.value='10 days';
   const specs=el(el(panel,'label','Specifications & acceptance criteria'),'textarea');
   specs.rows=3;specs.placeholder='Tolerances, HS code, benchmark criteria, or verification hash requirements…';
-  const submit=button(panel,'Publish RFQ / Bounty',()=>{
+  const fb=el(panel,'div','','');
+  const submit=button(panel,'Publish RFQ / Bounty',async()=>{
+   submit.disabled=true;
+   fb.className='';fb.textContent='Publishing…';
    const acct=getCurrentAccount();
-   const rfqs=getRfqs();
-   const id='rfq-'+fnvHex(title.value+Date.now()).slice(0,8);
-   rfqs.unshift({
-    id,vertical:vert.value,title:title.value.trim(),buyerId:acct.id,
+   const res=await postRfqLive({
+    vertical:vert.value,
+    title:title.value.trim(),
+    buyerId:acct.id,
     budgetUsdCents:Math.max(100,Math.round((Number(budget.value)||100)*100)),
     deadline:deadline.value.trim()||'14 days',
-    specs:specs.value.trim()||'Verified delivery with SHA-256 milestone receipt.',
-    status:'Open for Bids',bids:[]
+    specs:specs.value.trim()||'Verified delivery with SHA-256 milestone receipt.'
    });
-   saveRfqs(rfqs);
-   const feed=getFeed();
-   feed.unshift({id:'post-'+id,kind:'RFQ',listingId:id,tab:'Community',authorId:acct.id,authorName:acct.name,verifiedBuyer:true,title:'New '+vert.value+' RFQ · '+title.value.trim(),body:specs.value.trim()||'Open for competitive bids.',upvotes:1,created:'just now',replies:[]});
-   saveFeed(feed.slice(0,120));
+   if(!res.ok){
+    fb.className='passkey-note';
+    fb.textContent=(res.error||'Error')+': '+res.message;
+    submit.disabled=false;
+    return;
+   }
+   await postThreadLive({
+    kind:'RFQ',listingId:res.rfq.id,tab:'Community',authorId:acct.id,authorName:acct.name,verifiedBuyer:true,
+    title:'New '+vert.value+' RFQ · '+title.value.trim(),body:specs.value.trim()||'Open for competitive bids.'
+   });
    host.modal.close();
    location.hash='Community?sub=rfqs';
   },'primary');
@@ -651,10 +1076,10 @@
     if(f.has(acct.id))f.delete(acct.id);else f.add(acct.id);
     setFollows([...f]);openAccountDialog();
    });
-   button(row,'Vouch',()=>{
-    const res=vouch(getCurrentAccount().id,acct.id,acct.id,'Verified identity & SLA record');
+   button(row,'Vouch',async()=>{
+    const res=await vouchLive(getCurrentAccount().id,acct.id,acct.id,'Verified identity & SLA record');
     const msg=el(card,'div','',res.ok?'notice':'passkey-note');
-    msg.textContent=res.ok?('Attested · '+res.vouch.sig+' · Trust '+res.trust.score+'/1000'):res.message;
+    msg.textContent=res.ok?('Attested'+(res.live?' (Live Blood API)':'')+' · '+res.vouch.sig+' · Trust '+res.trust.score+'/1000'):((res.error||'Error')+': '+res.message);
    });
    if(/^https:\/\//.test(acct.github))link(row,'GitHub',acct.github);
   }
@@ -746,16 +1171,16 @@
   const trustBar=el(side,'div','','trust-bar');
   const trustPill=el(trustBar,'span','Trust '+trust.score+'/1000 · SLA '+trust.sla,'trust-pill');
   el(trustBar,'span','Ed25519 · SHA-256 Verified','verify-pill');
-  const vouchBtn=button(trustBar,'Vouch / Attest ('+trust.vouchCount+')',()=>{
+  const vouchBtn=button(trustBar,'Vouch / Attest ('+trust.vouchCount+')',async()=>{
    const cur=getCurrentAccount();
-   const res=vouch(cur.id,ownerId,r[0],'Verified listing '+r[2]+' on '+tab);
+   const res=await vouchLive(cur.id,ownerId,r[0],'Verified listing '+r[2]+' on '+tab);
    let note=trustBar.querySelector('.vouch-feedback');
    if(!note)note=el(trustBar,'div','','vouch-feedback');
    if(res.ok){
     trustPill.textContent='Trust '+res.trust.score+'/1000 · SLA '+res.trust.sla;
     vouchBtn.textContent='Vouch / Attest ('+res.trust.vouchCount+')';
     note.className='vouch-feedback notice';
-    note.textContent=res.duplicate?'Already attested by @'+cur.handle+' · '+res.vouch.sig:'Peer attestation signed by @'+cur.handle+' · '+res.vouch.sig;
+    note.textContent=(res.duplicate?'Already attested by @'+cur.handle:'Peer attestation signed by @'+cur.handle)+(res.live?' (Live Blood API)':'')+' · '+res.vouch.sig;
    }else{
     note.className='vouch-feedback passkey-note';
     note.textContent=res.message;
@@ -788,12 +1213,10 @@
    el(panel,'code',uri,'hash-chip');
    const note=el(panel,'textarea');note.rows=3;note.value='Sharing '+r[2]+' ('+uri+') · Trust '+trust.score+'/1000 on ce://market.';
    const row=el(panel,'div','','row');
-   button(row,'Post to Community Feed',()=>{
+   button(row,'Post to Community Feed',async()=>{
     const cur=getCurrentAccount();
-    const feed=getFeed();
-    feed.unshift({id:'share-'+Date.now(),kind:'Thread',listingId:r[0],tab,authorId:cur.id,authorName:cur.name,verifiedBuyer:true,title:'Shared to ce://trana · '+r[2],body:note.value.trim(),upvotes:1,created:'just now',replies:[]});
-    saveFeed(feed.slice(0,120));
-    el(panel,'div','Posted to Community feed & prepared for ce://trana.','notice');
+    const res=await postThreadLive({kind:'Thread',listingId:r[0],tab,authorId:cur.id,authorName:cur.name,verifiedBuyer:true,title:'Shared to ce://trana · '+r[2],body:note.value.trim()});
+    el(panel,'div',res.ok?('Posted to Community feed'+(res.live?' (persisted via Pure Blood API)':'')+' & prepared for ce://trana.'):((res.error||'Error')+': '+res.message),res.ok?'notice':'passkey-note');
    },'primary');
    action(row,'Broadcast via Trana RPC','node_create',()=>({title:'ce://market · '+r[2],text:note.value.trim(),tags:[host.tagFor(r[0]),'ce-market'],idem:crypto.randomUUID()}),'Shared to Trana');
   },'tool-pill');
@@ -857,26 +1280,25 @@
     }
     const repRow=el(card,'div','','row');
     const repIn=el(repRow,'input');repIn.placeholder='Write a threaded reply…';
-    button(repRow,'Reply',()=>{
+    button(repRow,'Reply',async()=>{
      if(!repIn.value.trim())return;
-     const all=getFeed(),t=all.find(x=>x.id===post.id);
-     if(t){
-      t.replies=t.replies||[];
-      t.replies.push({id:'rep-'+Date.now(),authorName:getCurrentAccount().name,verifiedBuyer:true,body:repIn.value.trim(),created:'just now'});
-      saveFeed(all);paintComments();
-     }
+     const res=await postThreadLive({kind:'Reply',listingId:r[0],tab,parentId:post.id,title:'Re: '+post.title,body:repIn.value.trim()});
+     if(!res.ok){el(card,'div',(res.error||'Error')+': '+res.message,'passkey-note');return}
+     repIn.value='';paintComments();
     });
    }
   }
   paintComments();
   const composer=el(threadSec,'div','','comment-composer');
   const text=el(composer,'textarea');text.rows=2;text.placeholder='Add a verified comment, build log, or supplier review for '+r[2]+'…';
-  button(composer,'Post Comment',()=>{
+  const cmtFeedback=el(composer,'div','','');
+  button(composer,'Post Comment',async()=>{
    if(!text.value.trim())return;
    const cur=getCurrentAccount();
-   const all=getFeed();
-   all.unshift({id:'cmt-'+Date.now(),kind:'Thread',listingId:r[0],tab,authorId:cur.id,authorName:cur.name,verifiedBuyer:true,title:r[2],body:text.value.trim(),upvotes:1,created:'just now',replies:[]});
-   saveFeed(all.slice(0,120));text.value='';paintComments();
+   const res=await postThreadLive({kind:'Thread',listingId:r[0],tab,authorId:cur.id,authorName:cur.name,verifiedBuyer:true,title:r[2],body:text.value.trim()});
+   if(!res.ok){cmtFeedback.className='passkey-note';cmtFeedback.textContent=(res.error||'Error')+': '+res.message;return}
+   cmtFeedback.className='notice';cmtFeedback.textContent=res.live?'Comment persisted on ce://market Pure Blood API.':'Comment saved locally.';
+   text.value='';paintComments();
   },'primary');
  }
 
@@ -914,7 +1336,7 @@
   const top=el(view,'div','','top');
   const heading=el(top,'div');
   el(heading,'h1','Community');
-  el(heading,'p','Trana threads, Web of Trust vouches, Open RFQs & Bounties, Verified Accounts, Watchlist, and 3-of-5 Arbitration.');
+  el(heading,'p','Trana threads, Web of Trust vouches, Open RFQs & Bounties, Verified Accounts, Watchlist, and 3-of-5 Arbitration.'+(liveApiState.available?' · Live Pure Blood API synced':''));
   let sub=search.get('sub')||'feed';
   const subBar=el(view,'div','','row');
   const subs=[['feed','Social Feed'],['rfqs','RFQs & Bounties'],['accounts','Accounts & Trust'],['watchlist','Watchlist ('+getWatchlist().length+')'],['disputes','3-of-5 Disputes']];
@@ -928,12 +1350,13 @@
    el(compose,'h2','Post to Community & Trana Feed');
    const text=el(compose,'textarea');text.rows=2;text.placeholder='Share a build log, factory review, game room seed, or hardware sourcing tip…';
    const row=el(compose,'div','','row');
-   button(row,'Post Update',()=>{
+   const feedFb=el(compose,'div','','');
+   button(row,'Post Update',async()=>{
     if(!text.value.trim())return;
     const cur=getCurrentAccount();
-    const feed=getFeed();
-    feed.unshift({id:'post-'+Date.now(),kind:'Thread',listingId:'community',tab:'Community',authorId:cur.id,authorName:cur.name,verifiedBuyer:true,title:'Community Post · @'+cur.handle,body:text.value.trim(),upvotes:1,created:'just now',replies:[]});
-    saveFeed(feed.slice(0,120));text.value='';host.refresh();
+    const res=await postThreadLive({kind:'Thread',listingId:'community',tab:'Community',authorId:cur.id,authorName:cur.name,verifiedBuyer:true,title:'Community Post · @'+cur.handle,body:text.value.trim()});
+    if(!res.ok){feedFb.className='passkey-note';feedFb.textContent=(res.error||'Error')+': '+res.message;return}
+    text.value='';host.refresh();
    },'primary');
    button(row,'Post RFQ / Bounty',openRfqDialog);
 
@@ -966,28 +1389,46 @@
      const bInfo=el(bRow,'div');
      el(bInfo,'strong',bid.supplierName+' · Trust '+bid.trust+'/1000');
      el(bInfo,'small',formatMinor(convertUsdCents(bid.priceUsdCents,cur),cur)+' · '+bid.leadDays+'d lead — '+bid.note);
-     button(bRow,'Stage Escrow Award',()=>{
+     button(bRow,'Stage Escrow Award',async()=>{
+      const res=await awardRfqLive(rfq.id,bid.id,bid.supplierName,bid.priceUsdCents);
       const msg=el(card,'div','','passkey-note');
-      msg.textContent='Award staged for '+bid.supplierName+' ('+formatMinor(convertUsdCents(bid.priceUsdCents,cur),cur)+') · receipt rfq-awd-'+fnvHex(rfq.id+bid.id).slice(0,8)+'. Approve Pay + SignLegal passkey lock at '+APPROVE_URI+'.';
+      msg.textContent=(res.error||'PasskeyRequired')+' ('+(res.lock||'Pay')+') · '+bid.supplierName+' ('+formatMinor(convertUsdCents(bid.priceUsdCents,cur),cur)+') · '+res.message+' ['+(res.approve_uri||APPROVE_URI)+']';
      });
     }
     const bidCtrls=el(card,'div','','row');
+    const bidFb=el(card,'div','','');
     const pIn=el(bidCtrls,'input');pIn.type='number';pIn.placeholder='Bid USD';pIn.min='1';
     const dIn=el(bidCtrls,'input');dIn.type='number';dIn.placeholder='Lead days';dIn.min='1';
     const nIn=el(bidCtrls,'input');nIn.placeholder='Bid notes / SLA';
-    button(bidCtrls,'Submit Bid as @'+getCurrentAccount().handle,()=>{
+    button(bidCtrls,'Submit Bid as @'+getCurrentAccount().handle,async()=>{
      const usd=Number(pIn.value);if(!(usd>0))return;
      const acct=getCurrentAccount();
-     const all=getRfqs(),t=all.find(x=>x.id===rfq.id);
-     if(t){
-      t.bids.push({id:'bid-'+Date.now(),supplierId:acct.id,supplierName:acct.name,trust:acct.trust,priceUsdCents:Math.round(usd*100),leadDays:Math.max(1,Number(dIn.value)||7),note:nIn.value.trim()||'Verified capability bid'});
-      saveRfqs(all);host.refresh();
-     }
+     const res=await postRfqBidLive(rfq.id,{supplierId:acct.id,supplierName:acct.name,trust:acct.trust,priceUsdCents:Math.round(usd*100),leadDays:Math.max(1,Number(dIn.value)||7),note:nIn.value.trim()||'Verified capability bid'});
+     if(!res.ok){bidFb.className='passkey-note';bidFb.textContent=(res.error||'Error')+': '+res.message;return}
+     host.refresh();
     });
    }
   }else if(sub==='accounts'){
    const follows=new Set(getFollows());
    const curAcct=getCurrentAccount();
+   const reg=el(body,'section','','quality');
+   el(reg,'h2','Create / Update Verified Account');
+   const rRow=el(reg,'div','','row');
+   const hIn=el(rRow,'input');hIn.placeholder='Handle (e.g. nordic-lab)';
+   const nIn=el(rRow,'input');nIn.placeholder='Display name';
+   const roleSel=el(rRow,'select');
+   for(const rl of ['Human','AI Bot','Org','Factory','Logistics','Compute'])el(roleSel,'option',rl);
+   const gIn=el(rRow,'input');gIn.placeholder='github.com/owner (optional)';
+   const cgIn=el(rRow,'input');cgIn.placeholder='ce://git/owner (optional)';
+   const bioIn=el(reg,'input');bioIn.placeholder='Short verified bio / capabilities…';
+   const regFb=el(reg,'div','','');
+   button(reg,'Save Verified Account',async()=>{
+    const res=await saveAccountLive({handle:hIn.value,name:nIn.value,role:roleSel.value,github:gIn.value,ce_git:cgIn.value,bio:bioIn.value});
+    if(!res.ok){regFb.className='passkey-note';regFb.textContent=(res.error||'Error')+': '+res.message;return}
+    regFb.className='notice';regFb.textContent='Saved @'+res.account.handle+(res.live?' (persisted via Pure Blood API)':' (local fallback)');
+    hIn.value='';nIn.value='';gIn.value='';cgIn.value='';bioIn.value='';
+    host.refresh();
+   },'primary');
    const grid=el(body,'div','','account-grid');
    for(const acct of getAccounts()){
     const card=el(grid,'article','','account-card'+(acct.id===curAcct.id?' active-acct':''));
@@ -1002,10 +1443,10 @@
      const f=new Set(getFollows());if(f.has(acct.id))f.delete(acct.id);else f.add(acct.id);
      setFollows([...f]);host.refresh();
     });
-    button(row,'Vouch / Attest',()=>{
-     const res=vouch(getCurrentAccount().id,acct.id,acct.id,'Verified peer on ce://market');
+    button(row,'Vouch / Attest',async()=>{
+     const res=await vouchLive(getCurrentAccount().id,acct.id,acct.id,'Verified peer on ce://market');
      const fb=el(card,'div','',res.ok?'notice':'passkey-note');
-     fb.textContent=res.ok?'Signed '+res.vouch.sig+' · Trust '+res.trust.score+'/1000':res.message;
+     fb.textContent=res.ok?('Signed'+(res.live?' (Live Blood API)':'')+' '+res.vouch.sig+' · Trust '+res.trust.score+'/1000'):((res.error||'Error')+': '+res.message);
     });
     if(/^https:\/\//.test(acct.github))link(row,'GitHub',acct.github);
    }
@@ -1118,14 +1559,19 @@
   }
   toolsWrap.append(sellBtn);
   updateHeaderBadges();
+  syncLiveApi().then(st=>{
+   if(st.available&&host&&String(location.hash||'').startsWith('#Community'))host.refresh();
+  }).catch(()=>{});
  }
 
  global.CEFeatures={
+  version:'0.3.2',
   extraTabs:EXTRA_TABS,
   PASSKEY_LOCKS,
   APPROVE_URI,
   MAX_COMPUTE_LOAD_PCT,
   CURRENCIES,
+  LIVE_API_PATHS,
   ECOSYSTEM_FALLBACK,
   VERTICAL_CATALOG,
   DEFAULT_ACCOUNTS,
@@ -1139,7 +1585,15 @@
   enhanceTile,
   enhanceDetailActions,
   enhanceDetailSections,
-  // Pure testable exports
+  // Pure & live API testable exports
+  syncLiveApi,
+  getLiveApiState:()=>({...liveApiState}),
+  vouchLive,
+  postThreadLive,
+  postRfqLive,
+  postRfqBidLive,
+  awardRfqLive,
+  saveAccountLive,
   computeCartTotals,
   formatMinor,
   parseUsdCents,

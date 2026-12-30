@@ -222,6 +222,92 @@
         },
         "required": ["currency", "items"]
       }
+    },
+    {
+      "name": "threads_list",
+      "description": "List persistent server-side ce://market threads, reviews, and replies (GET /api/threads).",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listing_id": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "threads_post",
+      "description": "Create a persistent server-side thread, review, or reply with fail-closed secret & loopback scanning (POST /api/threads).",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listing_id": { "type": "string" },
+          "author_id": { "type": "string" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "parent_id": { "type": "string" }
+        },
+        "required": ["body"]
+      }
+    },
+    {
+      "name": "rfq_list",
+      "description": "List open RFQs, bounties, and competitive supplier bids persisted on ce://market (GET /api/rfqs).",
+      "passkey_lock": "none",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "rfq_post",
+      "description": "Create a new RFQ/Bounty or append a competitive bid with fail-closed secret & loopback scanning (POST /api/rfqs).",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rfq_id": { "type": "string" },
+          "vertical": { "type": "string" },
+          "title": { "type": "string" },
+          "budget_usd_cents": { "type": "integer", "minimum": 1 },
+          "supplier_id": { "type": "string" },
+          "price_usd_cents": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    {
+      "name": "rfq_award",
+      "description": "Award a paid RFQ escrow (strictly fail-closed HTTP 403 PasskeyRequired until Pay hardware passkey approval at ce://approve).",
+      "passkey_lock": "Pay",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rfq_id": { "type": "string" },
+          "bid_id": { "type": "string" },
+          "amount_usd_cents": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["rfq_id", "bid_id"]
+      }
+    },
+    {
+      "name": "accounts_list",
+      "description": "List verified Human, AI Bot, Org, Factory, Logistics, and Compute accounts on ce://market (GET /api/accounts).",
+      "passkey_lock": "none",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "accounts_upsert",
+      "description": "Create or update a verified account with validated GitHub and ce://git handles (POST /api/accounts).",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handle": { "type": "string" },
+          "name": { "type": "string" },
+          "role": { "type": "string", "enum": ["Human", "AI Bot", "Org", "Factory", "Logistics", "Compute"] },
+          "github": { "type": "string" },
+          "ce_git": { "type": "string" },
+          "bio": { "type": "string" }
+        },
+        "required": ["handle", "name", "role"]
+      }
     }
   ]
 }

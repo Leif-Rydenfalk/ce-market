@@ -51,5 +51,16 @@
   ],
   "approve_uri": "ce://approve",
   "currencies": ["USD", "EUR", "KES"],
-  "commerce_math": "checked-integer-minor-units"
+  "commerce_math": "checked-integer-minor-units",
+  "social_commerce_apis": [
+    { "name": "ThreadsList", "method": "GET", "path": "/api/threads", "passkey": "none" },
+    { "name": "ThreadsCreate", "method": "POST", "path": "/api/threads", "passkey": "none", "secret_scrub": true },
+    { "name": "TrustVouchesList", "method": "GET", "path": "/api/trust/vouches", "passkey": "none" },
+    { "name": "TrustVouchesCreate", "method": "POST", "path": "/api/trust/vouches", "passkey": "none", "self_vouch_denied": true },
+    { "name": "RfqsList", "method": "GET", "path": "/api/rfqs", "passkey": "none" },
+    { "name": "RfqsCreate", "method": "POST", "path": "/api/rfqs", "passkey": "none", "secret_scrub": true },
+    { "name": "RfqsAward", "method": "POST", "path": "/api/rfqs/award", "passkey": "Pay" },
+    { "name": "AccountsList", "method": "GET", "path": "/api/accounts", "passkey": "none" },
+    { "name": "AccountsUpsert", "method": "POST", "path": "/api/accounts", "passkey": "none", "secret_scrub": true }
+  ]
 }

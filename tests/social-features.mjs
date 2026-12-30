@@ -228,3 +228,132 @@ test('DOM integration mounts header controls and renders all 5 new verticals wit
  assert.ok(share.all.some(e=>e.textContent==='Share to ce://trana'));
  assert.ok(view.all.some(e=>e.textContent==='For AI Agents (ce:// & MCP)'));
 });
+
+test('v0.3.2 live Pure Blood API wiring syncs, surfaces fail-closed errors, and falls back offline',async()=>{
+ const store=new Map();
+ const calls=[];
+ const mockFetch=async(path,opts={})=>{
+  const method=opts.method||'GET';
+  const body=opts.body?JSON.parse(opts.body):null;
+  calls.push({path,method,body});
+  const json=(status,obj)=>({
+   ok:status>=200&&status<300,
+   status,
+   headers:{get:k=>k.toLowerCase()==='content-type'?'application/json':''},
+   text:async()=>JSON.stringify(obj)
+  });
+  if(path==='api/threads'&&method==='GET')return json(200,{ok:true,count:1,threads:[{id:'thr-live-1',kind:'Thread',listing_id:'gm-dungeon-v050',tab:'Games',author_id:'acct:ceo-bot',author_name:'ceo-bot',verified_buyer:true,title:'Live Blood Thread',body:'Persisted across devices',parent_id:'',upvotes:3,created_at:'live'}]});
+  if(path==='api/trust/vouches'&&method==='GET')return json(200,{ok:true,count:1,vouches:[{id:'vch-live-1',attester_id:'acct:ceo-bot',attester_name:'ceo-bot',target_id:'gm-room-pack-forge',target_owner_id:'acct:leif',note:'Live vouch',digest:'sha256:0123456789abcdef',sig:'ed25519:livebeef',created_at:'live'}]});
+  if(path==='api/rfqs'&&method==='GET')return json(200,{ok:true,count:1,rfqs:[{id:'rfq-live-1',vertical:'Compute',title:'Live Blood RFQ',buyer_id:'acct:leif',budget_usd_cents:42000,deadline:'5 days',specs:'Pure Blood verified',status:'Open for Bids',bids:[]}]});
+  if(path==='api/accounts'&&method==='GET')return json(200,{ok:true,count:1,accounts:[{id:'acct:nordic-lab',handle:'nordic-lab',name:'Nordic Lab',role:'Factory',ed25519:'ed25519:aaaa1111',github:'github.com/ce-net/nordic-lab',ce_git:'ce://git/ce-net/nordic-lab',trust:940,sla:'99.6%',bio:'Nordic rapid CNC'}]});
+  if(path==='api/trust/vouches'&&method==='POST'){
+   if(String(body.attester_id).trim().toLowerCase()===String(body.target_owner_id||body.target_id).trim().toLowerCase()){
+    return json(403,{ok:false,error:'SelfVouchDenied',message:'SelfVouchDenied: server rejected self-vouch'});
+   }
+   return json(200,{ok:true,duplicate:false,vouch:{id:'vch-live-2',attester_id:body.attester_id,attester_name:body.attester_name,target_id:body.target_id,target_owner_id:body.target_owner_id,note:body.note,digest:'sha256:abcdef0123456789',sig:'ed25519:peerok',created_at:'live'}});
+  }
+  if(path==='api/threads'&&method==='POST'){
+   if(String(body.body||'').includes('SECRET_REJECT_MARKER'))return json(400,{ok:false,error:'SecretOrLeakRejected',detail:'secret token blocked'});
+   return json(200,{ok:true,thread:{id:'thr-live-2',...body,upvotes:1,created_at:'live'}});
+  }
+  if(path==='api/rfqs'&&method==='POST'){
+   if(body.rfq_id)return json(200,{ok:true,rfq:{id:body.rfq_id,vertical:'Compute',title:'Live Blood RFQ',buyer_id:'acct:leif',budget_usd_cents:42000,deadline:'5 days',specs:'Pure Blood verified',status:'Open for Bids',bids:[{id:'bid-live-1',supplier_id:body.supplier_id,supplier_name:body.supplier_name,trust:950,price_usd_cents:body.price_usd_cents,lead_days:body.lead_days,note:body.note}]}});
+   return json(200,{ok:true,rfq:{id:'rfq-live-2',vertical:body.vertical,title:body.title,buyer_id:body.buyer_id,budget_usd_cents:body.budget_usd_cents,deadline:body.deadline,specs:body.specs,status:'Open for Bids',bids:[]}});
+  }
+  if(path==='api/rfqs/award'&&method==='POST'){
+   return json(403,{ok:false,error:'PasskeyRequired',lock:'Pay',approve_uri:'ce://approve',message:'Hardware Pay passkey required'});
+  }
+  if(path==='api/accounts'&&method==='POST'){
+   return json(200,{ok:true,account:{...body,ed25519:'ed25519:bbbb2222',trust:910,sla:'99.5%'}});
+  }
+  return {ok:false,status:404,headers:{get:()=>'text/plain'},text:async()=>'not found'};
+ };
+ const ctx=vm.createContext({
+  fetch:mockFetch,
+  localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},
+  URL,crypto:{randomUUID:()=>'00000000-0000-4000-8000-000000000003'},
+  location:{href:'https://market.ce-net.com/',hash:'#Community',origin:'https://market.ce-net.com'}
+ });
+ vm.runInContext(readText('features.js'),ctx);
+ const F=ctx.CEFeatures;
+ assert.equal(F.version,'0.3.2');
+
+ const st=await F.syncLiveApi(true);
+ assert.equal(st.available,true);
+ assert.ok(F.getAccounts().some(a=>a.id==='acct:nordic-lab'));
+
+ const selfDeny=await F.vouchLive('acct:leif','acct:leif','gm-room-pack-forge','self');
+ assert.equal(selfDeny.ok,false);
+ assert.equal(selfDeny.live,true);
+ assert.equal(selfDeny.error,'SelfVouchDenied');
+
+ const peerOk=await F.vouchLive('acct:ceo-bot','acct:leif','gm-dungeon-v050','peer check');
+ assert.equal(peerOk.ok,true);
+ assert.equal(peerOk.live,true);
+
+ const secDeny=await F.postThreadLive({listingId:'gm-dungeon-v050',body:'contains SECRET_REJECT_MARKER'});
+ assert.equal(secDeny.ok,false);
+ assert.equal(secDeny.error,'SecretOrLeakRejected');
+
+ const thrOk=await F.postThreadLive({listingId:'gm-dungeon-v050',title:'Clean comment',body:'Verified on second device'});
+ assert.equal(thrOk.ok,true);
+ assert.equal(thrOk.live,true);
+
+ const rfqOk=await F.postRfqLive({vertical:'Factory',title:'100x anodized plates',budgetUsdCents:95000});
+ assert.equal(rfqOk.ok,true);
+ assert.equal(rfqOk.live,true);
+
+ const bidOk=await F.postRfqBidLive('rfq-live-1',{priceUsdCents:38000,leadDays:3,note:'Ready'});
+ assert.equal(bidOk.ok,true);
+ assert.equal(bidOk.rfq.bids.length,1);
+
+ const awdDeny=await F.awardRfqLive('rfq-live-1','bid-live-1','Shenzhen Precision CNC',38000);
+ assert.equal(awdDeny.ok,false);
+ assert.equal(awdDeny.error,'PasskeyRequired');
+ assert.equal(awdDeny.lock,'Pay');
+ assert.equal(awdDeny.approve_uri,'ce://approve');
+
+ const acctOk=await F.saveAccountLive({handle:'wave5-bot',name:'Wave5 Bot',role:'AI Bot',github:'github.com/ce-net/wave5',ce_git:'ce://git/ce-net/wave5',bio:'Verified'});
+ assert.equal(acctOk.ok,true);
+ assert.equal(acctOk.live,true);
+ assert.ok(F.getAccounts().some(a=>a.handle==='wave5-bot'));
+
+ // Verify all API requests used clean relative paths (zero loopback URLs)
+ for(const c of calls){
+  assert.ok(c.path.startsWith('api/'),'Expected relative path, got '+c.path);
+ }
+
+ // Verify static-host offline fallback (404 HTML response)
+ const offlineStore=new Map();
+ const offCtx=vm.createContext({
+  fetch:async()=>({ok:false,status:404,headers:{get:()=>'text/html'},text:async()=>'<html>404</html>'}),
+  localStorage:{getItem:k=>offlineStore.has(k)?offlineStore.get(k):null,setItem:(k,v)=>offlineStore.set(k,String(v))},
+  URL,location:{href:'https://market.ce-net.com/',hash:'#Community',origin:'https://market.ce-net.com'}
+ });
+ vm.runInContext(readText('features.js'),offCtx);
+ const offSt=await offCtx.CEFeatures.syncLiveApi(true);
+ assert.equal(offSt.available,false);
+ const offThr=await offCtx.CEFeatures.postThreadLive({listingId:'community',body:'Offline fallback post'});
+ assert.equal(offThr.ok,true);
+ assert.equal(offThr.live,false);
+ const offAwd=await offCtx.CEFeatures.awardRfqLive('rfq-1','bid-1','Supplier',1000);
+ assert.equal(offAwd.ok,false);
+ assert.equal(offAwd.error,'PasskeyRequired');
+});
+
+test('capability manifest and MCP tools include persistent social-commerce endpoints',()=>{
+ const cap=JSON.parse(readText('.well-known/ce-capability.json'));
+ assert.ok(Array.isArray(cap.social_commerce_apis)&&cap.social_commerce_apis.length>=9);
+ const paths=new Set(cap.social_commerce_apis.map(x=>x.method+' '+x.path));
+ for(const req of ['GET /api/threads','POST /api/threads','GET /api/trust/vouches','POST /api/trust/vouches','GET /api/rfqs','POST /api/rfqs','POST /api/rfqs/award','GET /api/accounts','POST /api/accounts']){
+  assert.ok(paths.has(req),'Missing social API op: '+req);
+ }
+ const awardOp=cap.social_commerce_apis.find(x=>x.path==='/api/rfqs/award');
+ assert.equal(awardOp.passkey,'Pay');
+
+ const mcp=JSON.parse(readText('mcp-tools.json'));
+ const names=new Set(mcp.tools.map(t=>t.name));
+ for(const req of ['threads_list','threads_post','rfq_list','rfq_post','rfq_award','accounts_list','accounts_upsert']){
+  assert.ok(names.has(req),'Missing social MCP tool: '+req);
+ }
+});
