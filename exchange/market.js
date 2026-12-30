@@ -7,6 +7,7 @@ function button(p,label,fn,c=''){const b=el(p,'button',label,c);b.type='button';
 function link(p,label,url){if(!/^https:\/\//.test(url))return;let a=el(p,'a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
 function input(p,label,placeholder='',type='text'){const e=el(el(p,'label',label),'input');e.type=type;e.placeholder=placeholder;return e}
 const tabs=['Hardware','Apps','Services','Goods','Manufacturers','SaaS','Capabilities'];
+const allTabs=()=>typeof CEFeatures!=='undefined'?tabs.concat(CEFeatures.extraTabs):tabs;
 const tools={Manufacturers:'factories_search',Goods:'listing_search',Services:'market_search',SaaS:'market_search'};
 const cache=new Map(),remote=new Map();
 let epoch=0;
@@ -81,7 +82,9 @@ function tile(p,r,tab){
   const score=rating(evidence(r[0]));
   if(score.count)el(b,'small','★ '+score.average+' · '+score.count+' reviews');
   if(tab==='Goods'||tab==='Services')el(b,'span','View details  →','more')
- }return b
+ }
+ if(typeof CEFeatures!=='undefined')CEFeatures.enhanceTile(b,r,tab);
+ return b
 }
 function providerRow(x,tab){
  const id=x.listing_id||x.id||x.listing||x.slug||x.name||x.title;
@@ -217,10 +220,36 @@ function sell(){
  type.selectedIndex=({Services:1,Manufacturers:2,Apps:4,Capabilities:5,SaaS:3})[location.hash.slice(1).split(/[/?]/)[0]]||0;
  type.onchange=refresh;for(let i of [title,price,photo])i.oninput=refresh;refresh()
 }
+function listingLink(actions,tab,r){
+ // Live provider rows only exist in this session's search cache.
+ const id=r[0];
+ if(!allTabs().includes(tab)||typeof id!=='string'||!id.trim()||/[\x00-\x1f\x7f]/.test(id)||
+    remote.has(tab+'/'+id)||(tab==='Apps'&&!/^a[\w.-]+$/.test(id)))return;
+ const address='ce://market/'+tab+'/'+encodeURIComponent(id);
+ let field;
+ const copy=button(actions,'Copy link',async()=>{
+  if(field){field.focus();field.select();return}
+  copy.disabled=true;
+  try{
+   await navigator.clipboard.writeText(address);
+   copy.textContent='Link copied';
+   setTimeout(()=>{copy.textContent='Copy link'},2200)
+  }catch{
+   field=el(actions,'input');
+   field.readOnly=true;field.value=address;field.ariaLabel='Market listing link';
+   copy.textContent='Select link';field.focus();field.select()
+  }finally{copy.disabled=false}
+ });
+ copy.title='Copy a ce-net link to this listing';
+ copy.ariaLive='polite'
+}
 function detail(r,tab,records){
  const box=el(view,'section','','detail');image(box,r);
  const side=el(box,'section');el(side,'small',r[3]);el(side,'h1',r[2]);el(side,'p',r[5]);el(side,'p',r[7]);el(side,'p',r[6]);el(side,'small',r[4]==='Check upstream'?'License unverified. Check the original repository.':r[4]);
  const actions=el(side,'div','','row');
+ const share=el(side,'div','','row');
+ listingLink(share,tab,r);
+ if(typeof CEFeatures!=='undefined')CEFeatures.enhanceDetailActions(share,side,r,tab);
  if(tab==='Apps'&&embedded)button(actions,'Open in Market',()=>parent.postMessage({marketApp:r[0].slice(1)},location.origin),'primary');
  if(tab!=='Apps'){
   const get=button(actions,'Get it',()=>getIt(r),'primary');get.title='Request one quote. No purchase or payment.';el(actions,'small','Quote only · no charge');
@@ -249,6 +278,7 @@ function detail(r,tab,records){
  if(tab==='Capabilities')el(side,'pre',JSON.stringify({method:'tools/call',params:{name:r[2],arguments:{}}},null,2));
  const update=reviewPanel(view,r);
  const discussions=el(view,'section');el(discussions,'h2','Threads · Trana');thread(discussions,r,update);
+ if(typeof CEFeatures!=='undefined')CEFeatures.enhanceDetailSections(view,r,tab);
  const keywords=new Set((r[2]+' '+r[6]).toLowerCase().split(/[^a-z0-9]+/).filter(t=>t.length>2));
  const candidates=records.filter(x=>(tab!=='Hardware'||x[1]===r[1])&&r[0]!==x[0]).map(x=>[x,(x[2]+' '+x[6]).toLowerCase().split(/[^a-z0-9]+/).reduce((n,w)=>n+Number(keywords.has(w)),x[1]===r[1]?2:0)]).sort((a,b)=>b[1]-a[1]).slice(0,6);
  if(candidates.length){el(view,'h2','More like this');const grid=el(view,'div','','tiles');for(const [x] of candidates)tile(grid,x,tab)}
@@ -288,13 +318,19 @@ function directoryQuery(value){
 }
 async function draw(){
  const mark=++epoch;
- const [path,params]=location.hash.slice(1).split('?'),[raw,key]=path.split('/'),tab=tabs.includes(raw)?raw:'Hardware';
+ const [path,params]=location.hash.slice(1).split('?'),[rawPart,key]=path.split('/');
+ const raw=(()=>{try{return decodeURIComponent(rawPart||'')}catch{return rawPart||''}})();
+ const navTabs=allTabs(),tab=navTabs.includes(raw)?raw:'Hardware';
+ if(embedded)parent.postMessage({marketListing:key?tab+'/'+key:tab},location.origin);
  const search=new URLSearchParams(params);
  const nav=$('nav');nav.replaceChildren();view.replaceChildren();
- for(const t of tabs)button(nav,t,()=>location.hash=t,tab===t?'selected':'');
+ for(const t of navTabs)button(nav,t,()=>location.hash=encodeURIComponent(t),tab===t?'selected':'');
  const local=true;
  $('#sell').hidden=tab==='Hardware';
  document.body.dataset.tab=tab;
+ if(typeof CEFeatures!=='undefined'&&CEFeatures.handlesTab(tab)){
+  return CEFeatures.renderTab(tab,key,search,mark)
+ }
  if(key){
   button(view,'‹ Back to '+tab,()=>history.state?.from?history.back():location.hash=tab);
   let id;
@@ -322,6 +358,7 @@ async function draw(){
  if(['Services','Capabilities','Goods','Manufacturers'].includes(tab))foremanButton(heading,tab);
  if(tab==='Manufacturers')link(heading,'Explore the manufacturing map','https://ce-net.com/factories/');
  if(tab==='Goods')link(heading,'Apple US · check live stock','https://www.apple.com/shop/refurbished/mac');
+ if(typeof CEFeatures!=='undefined'&&!embedded)CEFeatures.renderEcosystemStrip(view,tab);
  const filters=el(view,'div','','row'),content=el(view,'section');
  data=await catalog(tab);if(mark!==epoch)return;
  const categories=tab==='Hardware'?['All','PCBs','Machines','Circuits','Tools','Electronics','Parts']:tab==='Apps'?['All',...new Set(data.records.map(x=>x[6]).filter(Boolean))]:['Services','Manufacturers'].includes(tab)?['All',...new Set(data.records.map(x=>x[1]))]:[];
@@ -360,6 +397,7 @@ async function draw(){
  let timer;q.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(mark===epoch)paint()},180)};paint()
 }
 $('#close').onclick=()=>modal.close();$('#sell').onclick=sell;
+if(typeof CEFeatures!=='undefined')CEFeatures.mount({$,el,button,link,input,popup,action,rpc,panel,modal,view,tabs,allTabs,catalog,source,tagFor,refresh,detail,embedded});
 function refresh(){window.scrollTo(0,0);draw().catch(e=>{el(view,'p',e.message);button(view,'Try again',refresh)})}
 addEventListener('message',e=>{
  if(!embedded||e.origin!==location.origin||e.source!==parent||typeof e.data?.query!=='string')return;

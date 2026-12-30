@@ -1,0 +1,55 @@
+{
+  "protocol": "CE-PIPELINE-STD-1.0",
+  "schema_version": "2.0.0",
+  "uri": "ce://market",
+  "cell": "cell:ce.market@2.0.0",
+  "name": "ce-net Market",
+  "description": "Open-source Marketplace of Marketplaces on ce:// — hardware designs, apps, services, refurbished goods, factories, SaaS, capabilities, games, compute, logistics, community trust, RFQs, and multi-item stacks.",
+  "public_https": "https://market.ce-net.com/",
+  "mcp_endpoint": "https://ce-net.com/mcp",
+  "mcp_account_endpoint": "https://ce-net.com/mcp/account",
+  "mcp_tools_manifest": "mcp-tools.json",
+  "registry_manifest": "registry.json",
+  "scope": "CE-SCOPE-20",
+  "verticals": [
+    "Hardware",
+    "Apps",
+    "Services",
+    "Goods",
+    "Manufacturers",
+    "SaaS",
+    "Capabilities",
+    "Games",
+    "Compute & AI",
+    "Logistics",
+    "Community",
+    "Bundles"
+  ],
+  "ecosystem_capabilities": [
+    "ce://market",
+    "ce://games",
+    "ce://foreman",
+    "ce://trana",
+    "ce://browser",
+    "ce://git",
+    "ce://ci",
+    "ce://compute-market",
+    "ce://approve"
+  ],
+  "trust_policy": {
+    "self_vouch_denied": true,
+    "attestation_signature": "Ed25519",
+    "content_hash": "SHA-256",
+    "dispute_arbitration": "3-of-5 independent quorum",
+    "compute_auto_earn_max_load_pct": 85
+  },
+  "passkey_locks": [
+    "Pay",
+    "SignLegal",
+    "PermanentDelete",
+    "ExternalSend"
+  ],
+  "approve_uri": "ce://approve",
+  "currencies": ["USD", "EUR", "KES"],
+  "commerce_math": "checked-integer-minor-units"
+}

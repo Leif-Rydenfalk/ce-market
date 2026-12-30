@@ -1,0 +1,227 @@
+{
+  "schema_version": "1.0.0",
+  "protocol": "MCP-2025-03-26",
+  "capability_uri": "ce://market",
+  "endpoint": "https://ce-net.com/mcp",
+  "account_endpoint": "https://ce-net.com/mcp/account",
+  "approve_uri": "ce://approve",
+  "passkey_locks": ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+  "tools": [
+    {
+      "name": "market_search",
+      "description": "Search services, capabilities, SaaS, games, compute, logistics, and community listings across ce://market.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "name": "listing_search",
+      "description": "Search secondhand, new goods, and fixed-price marketplace listings.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": { "type": "string" },
+          "kind": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "name": "factories_search",
+      "description": "Discover verified CNC, PCB, 3D printing, and EMS factories with lead times and trust scores.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "offset": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    {
+      "name": "node_list",
+      "description": "List Trana community threads and reviews tagged to a market listing.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tag": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+        },
+        "required": ["tag"]
+      }
+    },
+    {
+      "name": "node_read",
+      "description": "Read replies on a Trana discussion thread.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "node_create",
+      "description": "Publish a public Trana thread or review for a listing.",
+      "passkey_lock": "ExternalSend",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "text": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "idem": { "type": "string" }
+        },
+        "required": ["title", "text"]
+      }
+    },
+    {
+      "name": "node_reply",
+      "description": "Post a public reply to an existing Trana thread.",
+      "passkey_lock": "ExternalSend",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "node": { "type": "string" },
+          "text": { "type": "string" },
+          "idem": { "type": "string" }
+        },
+        "required": ["node", "text"]
+      }
+    },
+    {
+      "name": "request",
+      "description": "Submit a non-binding quote request (RFQ) without placing an order or payment.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "what": { "type": "string" },
+          "where": { "type": "string" },
+          "contact": { "type": "string" }
+        },
+        "required": ["what"]
+      }
+    },
+    {
+      "name": "request_status",
+      "description": "Check status and supplier replies for an open quote request.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "offer_post",
+      "description": "Publish a service, capability, game, compute, or Git-imported offer to ce://market.",
+      "passkey_lock": "ExternalSend",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "where": { "type": "string" },
+          "price": { "type": "number", "minimum": 0 },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["title"]
+      }
+    },
+    {
+      "name": "listing_create",
+      "description": "Publish a hardware, physical goods, or factory capacity listing.",
+      "passkey_lock": "ExternalSend",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "kind": { "type": "string" },
+          "currency": { "type": "string", "enum": ["USD", "EUR", "KES"] },
+          "price": { "type": "number", "minimum": 0 },
+          "location": { "type": "string" }
+        },
+        "required": ["title", "kind"]
+      }
+    },
+    {
+      "name": "buy_now",
+      "description": "Stage a fixed-price escrow order (requires hardware passkey signature at ce://approve before payout).",
+      "passkey_lock": "Pay",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listing": { "type": "string" },
+          "quantity": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["listing", "quantity"]
+      }
+    },
+    {
+      "name": "dm_say",
+      "description": "Send a capability-gated message to a verified supplier or account.",
+      "passkey_lock": "ExternalSend",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": { "type": "string" },
+          "text": { "type": "string" }
+        },
+        "required": ["to", "text"]
+      }
+    },
+    {
+      "name": "order_status",
+      "description": "Inspect 6-stage factory and logistics escrow milestones for an order.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "trust_vouch",
+      "description": "Issue an Ed25519 peer attestation for an independent account or listing (fail-closed SelfVouchDenied).",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target_id": { "type": "string" },
+          "target_owner_id": { "type": "string" },
+          "note": { "type": "string" }
+        },
+        "required": ["target_id", "target_owner_id"]
+      }
+    },
+    {
+      "name": "stack_quote",
+      "description": "Compute checked minor-unit multi-item stack totals in USD, EUR, or KES with platform_fee_bps and referral split.",
+      "passkey_lock": "none",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "currency": { "type": "string", "enum": ["USD", "EUR", "KES"] },
+          "items": { "type": "array" }
+        },
+        "required": ["currency", "items"]
+      }
+    }
+  ]
+}
